@@ -103,17 +103,40 @@
          * switch flips, and React rejects that. Switching off unmounts the component,
          * so its background work stops with it.
          */
+        /*
+         * Session scoped slots cannot mount the prefs store (one handle, one scope),
+         * so they read this snapshot and re-render through its listener list.
+         */
+        var prefsListeners = new Set();
+        /* Captured from any seat holder; session components have no seat. */
+        var prefsActions = null;
+        function publishPrefs(state) {
+          data.settings = state;
+          prefsRevision += 1;
+          if (prefsListeners.size === 0) return;
+          prefsListeners.forEach(function (listener) {
+            try {
+              listener();
+            } catch (error) {
+              /* a listener throwing must not stop the others */
+            }
+          });
+        }
+        function subscribePrefs(listener) {
+          prefsListeners.add(listener);
+          return function () { prefsListeners.delete(listener); };
+        }
+        function usePrefsRevision() {
+          if (react.useSyncExternalStore === undefined) return 0;
+          return react.useSyncExternalStore(subscribePrefs, function () { return prefsRevision; });
+        }
+        var prefsRevision = 0;
+
         function withFeature(Component, feature) {
           var FeatureGated = function (props) {
             var safeProps = props !== null && props !== undefined && typeof props === "object" ? props : {};
-            var settingsNow;
-            try {
-              settingsNow = typeof safeProps.useStore === "function"
-                ? safeProps.useStore(function (state) { return state; })
-                : data.settings;
-            } catch (error) {
-              settingsNow = data.settings;
-            }
+            usePrefsRevision();
+            var settingsNow = data.settings;
             if (featureOn(settingsNow, feature)) return h(Component, safeProps);
             /* A switched-off row leaves a small mark instead of nothing: a button that
                is missing looks the same whether the switch is off or the registration
@@ -2129,7 +2152,8 @@
             data.statuses = props.useSessionStatus(function (state) { return state; });
           }
           if (typeof props.useStore === "function") {
-            data.settings = props.useStore(function (state) { return state; });
+            publishPrefs(props.useStore(function (state) { return state; }));
+          if (props.actions !== undefined && props.actions !== null) prefsActions = props.actions;
           }
           if (props.actions !== undefined && props.actions !== null) data.actions = props.actions;
           if (typeof props.t === "function") data.t = props.t;
@@ -2147,7 +2171,8 @@
 
         /** Session "..." menu row: mark / unmark this conversation as needing follow-up. */
         function FollowUpMenuItem(props) {
-          var flags = props.useStore(function (state) { return state.followUps; }) || {};
+          usePrefsRevision();
+          var flags = (data.settings !== undefined && data.settings !== null && data.settings.followUps !== undefined && data.settings.followUps !== null) ? data.settings.followUps : {};
           var flagged = flags[props.sessionId] !== undefined;
           var Item = ui.MenuItemButton;
           if (typeof Item !== "function") return null;
@@ -2157,7 +2182,7 @@
           var Icon = flagged ? ui.IconCheckOutlineRegular : ui.IconChecklistOutlineRegular;
           return h(Item, {
             icon: typeof Icon === "function" ? h(Icon, {}) : undefined,
-            onSelect: function () { props.actions.toggleFollowUp(props.sessionId); },
+            onSelect: function () { if (prefsActions !== null) prefsActions.toggleFollowUp(props.sessionId); },
           }, t(flagged ? "menu.unflag" : "menu.flag"));
         }
 
@@ -2178,7 +2203,7 @@
             title: "needs follow-up",
             onClick: function (event) {
               if (event !== undefined && typeof event.stopPropagation === "function") event.stopPropagation();
-              props.actions.clearFollowUp(props.sessionId);
+              if (prefsActions !== null) prefsActions.clearFollowUp(props.sessionId);
             },
           });
         }
@@ -6228,14 +6253,7 @@ function hitSessionLabel(session) {
           if (SEARCH_ENABLED) {
             
 
-            ctx.slots.inject("main", function () {
-              return ctx.slots.register({
-                name: "main",
-                key: "ws-recency-search",
-                locale: NS,
-                store: prefs,
-              }, withFeature(SearchPanelPage, "search"));
-            });
+            
           }
 
 
@@ -6252,14 +6270,7 @@ function hitSessionLabel(session) {
             }, FeaturesSection);
           });
 
-          ctx.slots.inject("main", function () {
-            return ctx.slots.register({
-              name: "main",
-              key: "ws-recency-trash",
-              store: prefs,
-              locale: NS,
-            }, withFeature(TrashPanelPage, "trash"));
-          });
+          
 
           ctx.slots.inject("settings.general.item", function () {
             return ctx.slots.register({
@@ -6286,7 +6297,6 @@ function hitSessionLabel(session) {
               name: "conversation.chat.assistant-actions",
               id: "ws-recency-handoff",
               order: 20,
-              store: prefs,
               locale: NS,
               inject: function (sessionId) { return { sessionId: sessionId }; },
             }, withFeature(HandoffTurnAction, "handoff"));
@@ -6297,7 +6307,6 @@ function hitSessionLabel(session) {
               name: "conversation.chat.turnTail",
               id: "ws-recency-handoff-card",
               order: 30,
-              store: prefs,
               locale: NS,
               inject: function (sessionId) { return { sessionId: sessionId }; },
             }, withFeature(HandoffTailCard, "handoff"));
@@ -6308,7 +6317,6 @@ function hitSessionLabel(session) {
               name: "sidebar.workspaces.session.menu.item",
               id: "ws-recency",
               order: MENU_ORDER,
-              store: prefs,
               locale: NS,
             }, withFeature(FollowUpMenuItem, "followUp"));
           });
@@ -6318,7 +6326,6 @@ function hitSessionLabel(session) {
               name: "sidebar.session.row.leading",
               id: "ws-recency",
               order: 400,
-              store: prefs,
               locale: NS,
             }, withFeature(FollowUpDot, "followUp"));
           });

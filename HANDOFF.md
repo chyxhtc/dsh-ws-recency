@@ -380,3 +380,11 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
 
 - 功能开关的包装器加固：`props` 可能缺失时的写法不再直接取属性；读取存储失败时退回模块快照。
 - 交接到新会话被开关关掉时，动作行里留一个小横线标记（`wsr-feature-off-note`，与宿主说明的 tooltip），而不是什么都不画——按钮“消失”在界面上无法区分“开关关了”和“注册没生效”，而渲染进程没有控制台可查。待定位完这个问题后可以移除这个标记。
+
+## 0.37.6
+
+- 修掉两个一直藏在渲染进程日志里的错误（界面不报错，只是不渲染）：
+  1. `store handle mounted under ... (scope "session") is already mounted under scope "root" — one handle, one scope`：从 0.35.0 起，会话作用域的插槽（`conversation.chat.assistant-actions`、`conversation.chat.turnTail`、`sidebar.workspaces.session.menu.item`、`sidebar.session.row.leading`）都传了 `store: prefs`，宿主直接抛错并丢弃整个注册——交接按钮、交接卡片、跟进标记因此全都没渲染，开关也就无从作用。现在这些插槽不再挂载 store，改为读模块级快照（`publishPrefs` 由持有 store 的侧栏兜底流程发布）并订阅变化；跟进标记的动作从捕获到的 `prefsActions` 调用。
+  2. `keyed slot "main" already has an entry for key "ws-recency-search"`：搜索页/回收站页被注册了两次（一段遗留代码 + 跟随开关的启动注册）。遗留代码已删，key 各只剩一处。
+- 教训：这类失败在界面上表现为「功能无声消失」，而渲染进程的 console 只写进 `%APPDATA%\DSH Desktop\logs\dsh-<date>.log`（`source: renderer`）。排查类似问题时先看那份日志，而不是从组件代码猜。
+- 测试新增两条断言：四个会话作用域插槽不得出现 `store: prefs`；`main` 的两个 key 各只注册一次。

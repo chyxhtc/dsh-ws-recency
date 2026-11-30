@@ -1479,6 +1479,22 @@ assert.ok(toasts.some((node) => String(node.textContent).indexOf("collapsed") !=
     assert.strictEqual(grouped[0].hits, 4, "the workspace counts its hits");
   }
 
+  /* ---------- registrations: one store seat, and no duplicates ------------ */
+  {
+    const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "client.js"), "utf8");
+    /* Session scoped slots must not pass store: prefs: the runner throws
+       "one handle, one scope" and the registration is dropped. */
+    for (const slot of ["conversation.chat.assistant-actions", "conversation.chat.turnTail", "sidebar.workspaces.session.menu.item", "sidebar.session.row.leading"]) {
+      const at = source.indexOf('name: "' + slot + '"');
+      assert.ok(at !== -1, slot + " is registered");
+      const block = source.slice(at, at + 400);
+      assert.strictEqual(block.includes("store: prefs"), false, slot + " carries no store seat");
+    }
+    /* Keyed pages are registered once each. */
+    assert.strictEqual(source.split('key: "ws-recency-search"').length - 1, 1, "one search page key");
+    assert.strictEqual(source.split('key: "ws-recency-trash"').length - 1, 1, "one trash page key");
+  }
+
   /* ---------- feature switches ---------------------------------------- */
   {
     const toggled = [];
