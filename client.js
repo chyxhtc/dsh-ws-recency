@@ -138,12 +138,6 @@
             usePrefsRevision();
             var settingsNow = data.settings;
             if (featureOn(settingsNow, feature)) return h(Component, safeProps);
-            /* A switched-off row leaves a small mark instead of nothing: a button that
-               is missing looks the same whether the switch is off or the registration
-               never ran, and there is no console to tell them apart. */
-            if (feature === "handoff") {
-              return h("span", { className: "wsr-feature-off-note", title: t("features.offNote", { name: t("features." + feature + ".title") }) }, "\u2014");
-            }
             return null;
           };
           FeatureGated.__featureGate = feature;
@@ -493,7 +487,7 @@
           ".wsr-search-history-clear{border:none;background:0 0;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;cursor:pointer;text-decoration:underline;padding:0 2px}",
           ".wsr-search-history-clear:hover{color:var(--dsw-alias-label-primary)}",
           ".wsr-search-input{flex:1;min-width:0;height:30px;padding:0 10px;border-radius:6px;border:.5px solid var(--dsw-alias-border-l2);background:transparent;color:inherit;font-size:13px}",
-          ".wsr-feature-off-note{font-size:11px;color:var(--dsw-alias-label-tertiary);opacity:.5;padding:2px 6px}",
+
           ".wsr-hit{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:8px;cursor:pointer}",
           ".wsr-hit:hover{background:var(--dsw-alias-bg-layer-2)}",
           ".wsr-hit-head{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-tertiary)}",
@@ -2194,7 +2188,8 @@
          * costs no space and cannot push the following rows down.
          */
         function FollowUpDot(props) {
-          var flags = props.useStore(function (state) { return state.followUps; }) || {};
+          usePrefsRevision();
+          var flags = (data.settings !== undefined && data.settings !== null && data.settings.followUps !== undefined && data.settings.followUps !== null) ? data.settings.followUps : {};
           if (flags[props.sessionId] === undefined) return null;
           return h("span", {
             className: DOT_TOKEN,

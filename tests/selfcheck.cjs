@@ -507,11 +507,11 @@ function mount(component, props) {
   }
   return node;
 }
-const flaggedDot = mount(FollowUpDot, { sessionId: "D-done", useStore: (select) => select(prefs), actions });
+const flaggedDot = mount(FollowUpDot, { sessionId: "D-done" });
 assert.ok(flaggedDot !== null, "a flagged session renders the leading dot");
 assert.strictEqual(flaggedDot.props.className, "wsr-dot");
 assert.strictEqual(D.rows[1].querySelector(".wsr-dot"), null, "nothing is injected into the row");
-assert.strictEqual(mount(FollowUpDot, { sessionId: "D-run", useStore: (sel) => sel(prefs), actions }), null);
+assert.strictEqual(mount(FollowUpDot, { sessionId: "D-run" }), null);
 
 flaggedDot.props.onClick({ stopPropagation() {} });
 render();
@@ -1493,6 +1493,11 @@ assert.ok(toasts.some((node) => String(node.textContent).indexOf("collapsed") !=
     /* Keyed pages are registered once each. */
     assert.strictEqual(source.split('key: "ws-recency-search"').length - 1, 1, "one search page key");
     assert.strictEqual(source.split('key: "ws-recency-trash"').length - 1, 1, "one trash page key");
+    /* The leading dot has no store seat either, so it must read the snapshot.
+       Reading props.useStore there crashed the slot entry on every row (0.37.6). */
+    const dotAt = source.indexOf("function FollowUpDot");
+    assert.ok(dotAt !== -1, "the leading dot is a component");
+    assert.strictEqual(source.slice(dotAt, dotAt + 400).includes("props.useStore"), false, "the dot reads the prefs snapshot");
   }
 
   /* ---------- feature switches ---------------------------------------- */
@@ -1539,6 +1544,11 @@ assert.ok(toasts.some((node) => String(node.textContent).indexOf("collapsed") !=
     assert.deepStrictEqual(toggled, ["search"], "the switch names its feature");
 
     /* With the switch off, the gated component renders nothing. */
+    prefs.features = { handoff: false };
+    render();
+    assert.strictEqual(mount(HandoffAction, { sessionId: "D-done" }), null, "a switched-off handoff leaves nothing behind");
+    prefs.features = {};
+    render();
     /* Another package's page must not show these switches. */
     assert.strictEqual(
       mount(FeaturesPage, {

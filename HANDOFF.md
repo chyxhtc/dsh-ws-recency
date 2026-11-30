@@ -387,4 +387,10 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   1. `store handle mounted under ... (scope "session") is already mounted under scope "root" — one handle, one scope`：从 0.35.0 起，会话作用域的插槽（`conversation.chat.assistant-actions`、`conversation.chat.turnTail`、`sidebar.workspaces.session.menu.item`、`sidebar.session.row.leading`）都传了 `store: prefs`，宿主直接抛错并丢弃整个注册——交接按钮、交接卡片、跟进标记因此全都没渲染，开关也就无从作用。现在这些插槽不再挂载 store，改为读模块级快照（`publishPrefs` 由持有 store 的侧栏兜底流程发布）并订阅变化；跟进标记的动作从捕获到的 `prefsActions` 调用。
   2. `keyed slot "main" already has an entry for key "ws-recency-search"`：搜索页/回收站页被注册了两次（一段遗留代码 + 跟随开关的启动注册）。遗留代码已删，key 各只剩一处。
 - 教训：这类失败在界面上表现为「功能无声消失」，而渲染进程的 console 只写进 `%APPDATA%\DSH Desktop\logs\dsh-<date>.log`（`source: renderer`）。排查类似问题时先看那份日志，而不是从组件代码猜。
+
+## 0.37.7
+
+- 修 0.37.6 的回归：`FollowUpDot` 在 `sidebar.session.row.leading` 里仍调用 `props.useStore`，而该插槽 0.37.6 起不再挂 store → 渲染进程日志里每行一条 `slot entry crashed in 'sidebar.session.row.leading': TypeError: props.useStore is not a function`（一次启动 40 条），跟进圆点整体不渲染。改成读 `data.settings.followUps` + `usePrefsRevision()`，与菜单项同一套模块快照；`selfcheck` 改为按插槽真实入参（不带 store）挂载，并静态断言组件源码里不再出现 `props.useStore`。
+- 删掉 0.37.5 留下的临时「—」标记（`wsr-feature-off-note` 的 span 与 CSS）：0.37.6 的注册修复已在真实渲染日志里确认（16:39 启动的那次运行没有 `one handle, one scope` / `keyed slot` 报错），这个标记的诊断作用用完。开关关掉交接时现在什么都不画，`selfcheck` 补了一条「关掉后渲染为 null」的断言。
+- 排查方法记一笔：日志按 `runId` 分组看，`level:"error"` 只有这类 TypeError（40 条）和 ResizeObserver（2 条，宿主自身噪声）；旧的 scope / keyed slot 报错来自 15:31 那次运行（0.37.6 之前）。
 - 测试新增两条断言：四个会话作用域插槽不得出现 `store: prefs`；`main` 的两个 key 各只注册一次。
