@@ -12,9 +12,9 @@ DSH 侧栏的会话管理插件：分组排序、历史折叠、三色标记、�
 |---|---|
 | 本地目录 | `C:\Users\Konka\Hypers Work\workspace\dsh-ws-recency` |
 | GitHub | https://github.com/chyxhtc/dsh-ws-recency |
-| npm | `dsh-ws-recency`，已发布 `0.28.0`（0.28.0 删除保留归档标记；0.27.1 恢复即时显示；0.27.0 记录失效可移出；0.26.0 内容搜索） |
-| 最新已发布 tag / Release | `v0.28.0`；此前 `v0.27.1`、`v0.27.0`、`v0.26.x` 的 Release 都已建好带附件 |
-| GitHub 凭据 | SSH key 负责 `git push`；API（Release/附件）用 Windows 凭据管理器里的 fine-grained PAT（`github_pat_…`），`git credential fill`（`protocol=https`/`host=github.com`/`username=chyxhtc`）能取到。**别再每次要 token**，`tools/release.mjs` 已封装建 Release + 传附件 |
+| npm | `dsh-ws-recency`，已发布 `0.37.10`（0.37.5–0.37.9 是未发布的内部迭代；上一次对外发布是 `0.37.4`） |
+| 最新已发布 tag / Release | `v0.37.10`（Release 带 tgz 附件，127 KB）；此前 `v0.37.4`、`v0.37.3` 等 |
+| GitHub 凭据 | `git push` 走 HTTPS + Windows 凭据管理器（本次 0.37.10 实测可用；SSH 配置仍在但不必用）；Release/附件由 `tools/release.mjs` 用同一份 PAT 建，`git credential fill`（`protocol=https`/`host=github.com`/`username=chyxhtc`）能取到。**别再每次要 token** |
 | 市场收录 | 已合并（awesome-dsh-plugin PR #10791）；条目更新 PR #11532 已合并（11-04 nightly 目录已显示 0.24.1） |
 | 本机安装 | profile `desktop` 里 `link:C:/Users/Konka/Hypers Work/workspace/dsh-ws-recency`，`dsh.profile.bundles` 含 `dsh-ws-recency` |
 | 真实 DSH home | `C:\Users\Konka\.hypers-work`（不是 `~/.dsh`），profile：`desktop` |
