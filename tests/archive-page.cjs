@@ -289,8 +289,10 @@ fetchAnswer = (body) => {
 
   /* Each section groups by workspace, newest first; the kinds never share a
      grid, because the kind decides which actions a card offers. */
-  const bands = collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-ws-group");
-  assert.deepStrictEqual(bands.map((band) => textOf(band)), ["proj1 entry", "proj1 entry", "unregistered1 entry"], "both sections group by workspace, newest first, each with its count");
+  const panels = collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-ws-panel");
+  assert.strictEqual(panels.length, 3, "every workspace is one panel");
+  const heads = panels.map((panel) => (panel.children[0].children || []).map(textOf));
+  assert.deepStrictEqual(heads, [["proj", "D:\\proj", "1 entry"], ["proj", "D:\\proj", "1 entry"], ["unregistered", "D:\\unregistered", "1 entry"]], "each panel header names the workspace, its path and its count, newest first");
   const grids = collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-card-grid");
   assert.strictEqual(grids.length, 3, "every section's every workspace owns a grid");
   const cardsOf = (grid) => collect(grid, []).filter((node) => node.props !== undefined && node.props.className === "wsr-card");
@@ -384,7 +386,7 @@ fetchAnswer = (body) => {
   const legacyText = textOf(legacyTree);
   assert.ok(legacyText.indexOf("Archiving is the Host's own view filter") === -1, "no archive wording when the host half cannot list it");
   assert.ok(legacyText.indexOf("The trash is empty.") !== -1, "the trash still renders");
-  assert.strictEqual(collect(legacyTree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-ws-group").length, 0, "an empty trash has no workspace groups");
+  assert.strictEqual(collect(legacyTree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-ws-panel").length, 0, "an empty trash has no workspace panels");
 
   console.log("archive page ok: two sections, workspace groups, no kind badge, unarchive/delete/forget, record-only detach, legacy host");
 })();

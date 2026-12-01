@@ -325,9 +325,12 @@
 ".wsr-page-section-mark{flex:none;width:3px;height:15px;border-radius:2px;background:var(--dsw-alias-label-tertiary)}",
 ".wsr-page-section-trash .wsr-page-section-mark{background:var(--dsw-alias-state-error-primary,#d9534f)}",
 ".wsr-page-count{margin-left:auto;flex:none;font-size:11px;font-weight:500;line-height:18px;padding:0 8px;border-radius:9px;background:var(--dsw-alias-bg-layer-3,rgba(255,255,255,.08));color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}",
-".wsr-ws-group{display:flex;align-items:baseline;gap:8px;margin:10px 0 8px;padding:6px 9px;border-radius:6px;background:var(--dsw-alias-bg-layer-3,rgba(255,255,255,.08));border-left:2px solid var(--dsw-alias-border-l2,rgba(255,255,255,.22))}",
-".wsr-ws-group-name{min-width:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+".wsr-ws-panel{margin:12px 0;padding:9px 10px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.04));border:1px solid var(--dsw-alias-border-l1,rgba(255,255,255,.06))}",
+".wsr-ws-head{display:flex;align-items:baseline;gap:8px;margin:0 2px 9px}",
+".wsr-ws-path{min-width:0;flex:1;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+".wsr-ws-group-name{flex:none;max-width:55%;min-width:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
 ".wsr-ws-group-count{margin-left:auto;flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}",
+".wsr-ws-panel .wsr-card{background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.04));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-2,rgba(255,255,255,.06)));border-color:var(--dsw-alias-border-l2,rgba(255,255,255,.14))}",
 ".wsr-page-title-blank{color:var(--dsw-alias-label-tertiary);font-style:italic}",
           ".wsr-footer-action:active{background:var(--dsw-alias-interactive-bg-active)}",
           ".wsr-footer-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px}",
@@ -6006,13 +6009,14 @@ function hitSessionLabel(session) {
             var nodes = [];
             for (var groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
               (function (group) {
-                nodes.push(h("div", { className: "wsr-ws-group", key: "group:" + group.key },
-                  h("span", { className: "wsr-ws-group-name", title: group.path },
-                    group.name === "" ? t("trash.noWorkspace") : group.name),
-                  h("span", { className: "wsr-ws-group-count" }, groupCountText(group.entries.length)),
+                nodes.push(h("div", { className: "wsr-ws-panel", key: "group:" + group.key },
+                  h("div", { className: "wsr-ws-head" },
+                    h("span", { className: "wsr-ws-group-name" }, group.name === "" ? t("trash.noWorkspace") : group.name),
+                    h("span", { className: "wsr-ws-path", title: group.path }, group.path),
+                    h("span", { className: "wsr-ws-group-count" }, groupCountText(group.entries.length)),
+                  ),
+                  h("div", { className: "wsr-card-grid" }, group.entries.map(function (card) { return card.node; })),
                 ));
-                nodes.push(h("div", { className: "wsr-card-grid", key: "grid:" + group.key },
-                  group.entries.map(function (card) { return card.node; })));
               })(groups[groupIndex]);
             }
             return nodes;
