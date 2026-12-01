@@ -387,10 +387,19 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   1. `store handle mounted under ... (scope "session") is already mounted under scope "root" — one handle, one scope`：从 0.35.0 起，会话作用域的插槽（`conversation.chat.assistant-actions`、`conversation.chat.turnTail`、`sidebar.workspaces.session.menu.item`、`sidebar.session.row.leading`）都传了 `store: prefs`，宿主直接抛错并丢弃整个注册——交接按钮、交接卡片、跟进标记因此全都没渲染，开关也就无从作用。现在这些插槽不再挂载 store，改为读模块级快照（`publishPrefs` 由持有 store 的侧栏兜底流程发布）并订阅变化；跟进标记的动作从捕获到的 `prefsActions` 调用。
   2. `keyed slot "main" already has an entry for key "ws-recency-search"`：搜索页/回收站页被注册了两次（一段遗留代码 + 跟随开关的启动注册）。遗留代码已删，key 各只剩一处。
 - 教训：这类失败在界面上表现为「功能无声消失」，而渲染进程的 console 只写进 `%APPDATA%\DSH Desktop\logs\dsh-<date>.log`（`source: renderer`）。排查类似问题时先看那份日志，而不是从组件代码猜。
+- 测试新增两条断言：四个会话作用域插槽不得出现 `store: prefs`；`main` 的两个 key 各只注册一次。
 
 ## 0.37.7
 
 - 修 0.37.6 的回归：`FollowUpDot` 在 `sidebar.session.row.leading` 里仍调用 `props.useStore`，而该插槽 0.37.6 起不再挂 store → 渲染进程日志里每行一条 `slot entry crashed in 'sidebar.session.row.leading': TypeError: props.useStore is not a function`（一次启动 40 条），跟进圆点整体不渲染。改成读 `data.settings.followUps` + `usePrefsRevision()`，与菜单项同一套模块快照；`selfcheck` 改为按插槽真实入参（不带 store）挂载，并静态断言组件源码里不再出现 `props.useStore`。
 - 删掉 0.37.5 留下的临时「—」标记（`wsr-feature-off-note` 的 span 与 CSS）：0.37.6 的注册修复已在真实渲染日志里确认（16:39 启动的那次运行没有 `one handle, one scope` / `keyed slot` 报错），这个标记的诊断作用用完。开关关掉交接时现在什么都不画，`selfcheck` 补了一条「关掉后渲染为 null」的断言。
 - 排查方法记一笔：日志按 `runId` 分组看，`level:"error"` 只有这类 TypeError（40 条）和 ResizeObserver（2 条，宿主自身噪声）；旧的 scope / keyed slot 报错来自 15:31 那次运行（0.37.6 之前）。
-- 测试新增两条断言：四个会话作用域插槽不得出现 `store: prefs`；`main` 的两个 key 各只注册一次。
+
+## 0.37.8
+
+- 回收站面板**保留「已删除 / 已归档」两个分区**，在每个分区内部按工作区分组：组头是工作区名 + 条数，组按组内最新一条的时间倒序；带名取 cwd 匹配到的工作区名，匹配不上用目录名，最后落到「无归属工作区」。
+- 先试过把两种条目混排成一条按工作区分组的列表（更接近搜索面板），被否：种类决定卡片上的动作（恢复 vs 取消归档 / 移出归档），混排后每张卡都要先看徽章才知道能做什么；同时「记录失效」徽章回归也被否——0.30.0 去掉它的理由（分区标题已经写明种类、日志缺失只体现为动作差异）在分区保留后仍然成立。**所以：分区管种类，组头管工作区，卡片不再挂任何徽章。**
+- 宿主 `listTrash(ctx)` 现在接受 ctx 并返回 `workspace` / `workspaceId` / `workspacePath`（按 sidecar 的 cwd 匹配 `workspaceRegistry.list()`）；归档列表也补了 `workspace` 名字。客户端不猜注册表，老宿主没有这些字段时退回目录名。
+- 卡片的路径行删掉：路径就是分组键，重复在每张卡片上只会挤掉标题；组头的 `title` 保留完整路径。
+- 复用搜索页的工作区带样式（`.wsr-search-group`，吸顶、13px/600），每个组自己的 `.wsr-card-grid`；分区标题/条数与空态沿用 0.30.0 的样式。
+- 测试：`archive-page` 断言两个分区标题、分区内组顺序（archive 区 proj 在 unregistered 前）、每个组一个网格、删除卡片不进归档网格、卡片无徽章无路径行；`trash` 断言 `listTrash(ctx)` 带工作区名。

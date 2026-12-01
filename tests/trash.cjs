@@ -44,7 +44,7 @@ const modulePath = pathToFileURL(path.join(__dirname, "..", "index.js")).href;
   const attached = [];
   const emitted = [];
   const ctx = {
-    workspaceRegistry: { list: () => [{ id: "w", path: "D:\\proj", attachSession: async (id) => { attached.push(id); } }] },
+    workspaceRegistry: { list: () => [{ id: "w", name: "proj", path: "D:\\proj", attachSession: async (id) => { attached.push(id); } }] },
     emit: (event, payload) => emitted.push([event, payload]),
     /* The Host reads messages through the same seam the sidebar uses; the
        restore needs one for its first line, so give it a tiny real log file. */
@@ -64,6 +64,16 @@ const modulePath = pathToFileURL(path.join(__dirname, "..", "index.js")).href;
       },
     },
   };
+  /* The trash panel groups by directory, so the listing names the workspace
+     (matched by cwd) without the client having to know the registry. */
+  const withNames = await mod.listTrash(ctx);
+  const named = withNames.entries.find((entry) => entry.sessionId === "session-a");
+  assert.strictEqual(named.workspace, "proj", "a trashed entry knows its workspace name");
+  assert.strictEqual(named.workspacePath, "D:\\proj", "and its path");
+  assert.strictEqual(named.workspaceId, "w");
+  const unnamed = withNames.entries.find((entry) => entry.sessionId === "session-b");
+  assert.strictEqual(unnamed.workspace, "", "an entry outside every workspace has no name");
+
   const restored = await mod.restoreTrashEntry(ctx, "session-a-2026-11-02T06-42-47-578Z");
   assert.strictEqual(restored.ok, true, restored.error);
   assert.deepStrictEqual(attached, ["session-a"], "the session is re-attached to its workspace");

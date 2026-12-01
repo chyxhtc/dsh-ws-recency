@@ -32,7 +32,7 @@ import { dirname, join } from "node:path";
 export const name = "ws-recency";
 
 /** Version marker reported by the health route. */
-export const HOST_VERSION = "0.37.7";
+export const HOST_VERSION = "0.37.8";
 
 /**
  * Exact routes the client half calls. Registered on the bare web server, so they
@@ -1921,8 +1921,16 @@ export async function trashEntryMetadata(directory) {
 }
 
 /** Every entry in the plugin's trash, newest first. */
-export async function listTrash() {
+export async function listTrash(ctx = null) {
   const root = await trashRoot();
+  let workspaces = [];
+  try {
+    if (ctx !== null && ctx !== undefined && ctx.workspaceRegistry !== undefined) {
+      workspaces = ctx.workspaceRegistry.list();
+    }
+  } catch {
+    workspaces = [];
+  }
   let entries;
   try {
     entries = await readdir(root, { withFileTypes: true });
@@ -1962,6 +1970,13 @@ export async function listTrash() {
         });
       }
     }
+    const cwdValue = sidecar !== null && typeof sidecar.cwd === "string" ? sidecar.cwd : null;
+    const workspace = cwdValue === null ? undefined : workspaces.find((candidate) => candidate.path === cwdValue);
+    const workspaceName = workspace === undefined
+      ? ""
+      : (typeof workspace.name === "string" && workspace.name !== ""
+        ? workspace.name
+        : (typeof workspace.title === "string" ? workspace.title : ""));
     results.push({
       name: entry.name,
       sizeBytes: size,
@@ -1971,7 +1986,11 @@ export async function listTrash() {
       tokens: meta !== null && typeof meta.tokens === "number" ? meta.tokens : 0,
       lastAt: meta !== null && typeof meta.lastAt === "number" ? meta.lastAt : 0,
       sessionId: sidecar !== null && typeof sidecar.sessionId === "string" ? sidecar.sessionId : null,
-      cwd: sidecar !== null && typeof sidecar.cwd === "string" ? sidecar.cwd : null,
+      cwd: cwdValue,
+      /* The panel groups by directory; a name makes that header readable. */
+      workspaceId: workspace === undefined ? null : (workspace.id ?? null),
+      workspace: workspaceName,
+      workspacePath: workspace === undefined ? null : (workspace.path ?? null),
       reason: sidecar !== null && typeof sidecar.reason === "string" ? sidecar.reason : "unknown",
       at: sidecar !== null && typeof sidecar.at === "number" ? sidecar.at : 0,
       /* A delete batch: the parent carries the count, the children its id. */
@@ -2325,6 +2344,11 @@ export async function listArchivedSessions(ctx) {
       blank: listMeta?.blank === true,
       workspaceId: workspace !== undefined ? workspace.id : null,
       workspacePath: workspace !== undefined ? workspace.path : null,
+      workspace: workspace === undefined
+        ? ""
+        : (typeof workspace.name === "string" && workspace.name !== ""
+          ? workspace.name
+          : (typeof workspace.title === "string" ? workspace.title : "")),
       /* Whether a Workspace still lists it: an unarchive without one has nowhere to show up. */
       listed: workspace !== undefined,
       /* The archive flag outlived its log: the row can only be detached from the set. */
@@ -2586,7 +2610,7 @@ export async function handleTrashListRequest(ctx, req, res) {
     const body = await readJsonBody(req);
     const action = body !== null && typeof body.action === "string" ? body.action : "list";
     if (action === "list") {
-      sendJson(res, 200, await listTrash());
+      sendJson(res, 200, await listTrash(ctx));
       return;
     }
     if (action === "archived") {

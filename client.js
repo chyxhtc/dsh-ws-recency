@@ -320,14 +320,7 @@
 ".wsr-card-actions{flex:none;display:flex;gap:6px;align-items:center;white-space:nowrap}",
 ".wsr-chips{display:flex;flex-wrap:wrap;gap:6px}",
 ".wsr-chip{font-size:11px;line-height:18px;padding:0 7px;border-radius:9px;background:var(--dsw-alias-bg-layer-3,rgba(255,255,255,.06));color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}",
-".wsr-card-path{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-".wsr-page-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}",
-".wsr-page-title{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-".wsr-page-meta{font-size:11px;color:var(--dsw-alias-label-tertiary)}",
-".wsr-page-path{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-".wsr-page-actions{display:flex;gap:6px;flex:none;align-items:center;white-space:nowrap}",
 ".wsr-page-note{font-size:12px;color:var(--dsw-alias-label-tertiary);line-height:1.6}",
-".wsr-page-error{color:var(--dsw-alias-state-error-primary,#d9534f)}",
 ".wsr-page-section{display:flex;align-items:baseline;gap:8px;margin-top:8px;padding-bottom:2px;border-bottom:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}",
 ".wsr-page-count{font-weight:400;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}",
 ".wsr-page-title-blank{color:var(--dsw-alias-label-tertiary);font-style:italic}",
@@ -684,6 +677,9 @@
           "trash.open": "打开",
           "trash.loading": "读取中…",
           "trash.empty": "回收站是空的。",
+          "trash.groupCount": "{n} 条",
+          "trash.groupCountOne": "1 条",
+          "trash.noWorkspace": "无归属工作区",
           "trash.reason.delete": "已删除",
           "trash.reason.move": "移动时的旧副本",
           "trash.groupParent": "含 {n} 个子会话",
@@ -930,6 +926,9 @@
           "trash.open": "Open",
           "trash.loading": "Loading\u2026",
           "trash.empty": "The trash is empty.",
+          "trash.groupCount": "{n} entries",
+          "trash.groupCountOne": "1 entry",
+          "trash.noWorkspace": "No workspace",
           "trash.reason.delete": "deleted",
           "trash.reason.move": "old copy from a move",
           "trash.groupParent": "with {n} subagent session(s)",
@@ -5706,8 +5705,9 @@ function hitSessionLabel(session) {
         /**
          * One entry as a card.
          *
-         * The section heading already says "deleted" or "archived", so no badge
-         * repeats it. Every action lives in one row at the bottom of the card,
+         * A card carries what the group header cannot: what kind of put-away this
+         * is (the workspace band above says where it came from), the size and time,
+         * and the actions. Every action lives in one row at the bottom of the card,
          * right-aligned: one row is one right edge, so nothing can drift, and the
          * title keeps the full width.
          */
@@ -5725,13 +5725,55 @@ function hitSessionLabel(session) {
                 return h("span", { className: "wsr-chip", key: String(index) }, text);
               }))
               : null,
-            typeof options.path === "string" && options.path !== ""
-              ? h("div", { className: "wsr-card-path" }, options.path)
-              : null,
             actions.length > 0
               ? h("div", { className: "wsr-card-actions wsr-card-actions-row" }, actions)
               : null,
           );
+        }
+
+        /** "1 entry" reads better than "1 entries" next to the workspace name. */
+        function groupCountText(count) {
+          var n = Number(count) || 0;
+          return n === 1 ? t("trash.groupCountOne") : t("trash.groupCount", { n: String(n) });
+        }
+
+        /**
+         * One group per workspace, newest first.
+         *
+         * The trash and the archive set are two Host lists with different shapes;
+         * both become cards here. Grouped by directory, a whole project's put-away
+         * sessions sit together, which a flat list ordered by time cannot show: two
+         * projects alternate down the page and the boundary is invisible.
+         */
+        function groupTrashCards(cards) {
+          var list = Array.isArray(cards) ? cards : [];
+          var byPath = new Map();
+          for (var i = 0; i < list.length; i += 1) {
+            var card = list[i];
+            var path = typeof card.path === "string" ? card.path : "";
+            var key = path === "" ? "" : path.toLowerCase();
+            var group = byPath.get(key);
+            if (group === undefined) {
+              group = { key: key, path: path, name: "", entries: [], newest: 0 };
+              byPath.set(key, group);
+            }
+            if (group.name === "" && typeof card.name === "string" && card.name !== "") group.name = card.name;
+            group.entries.push(card);
+            var stamp = Number(card.stamp) || 0;
+            if (stamp > group.newest) group.newest = stamp;
+          }
+          var groups = [];
+          byPath.forEach(function (group) {
+            group.entries.sort(function (a, b) { return (Number(b.stamp) || 0) - (Number(a.stamp) || 0); });
+            groups.push(group);
+          });
+          groups.sort(function (a, b) {
+            if (b.newest !== a.newest) return b.newest - a.newest;
+            if (a.key === "") return 1;
+            if (b.key === "") return -1;
+            return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+          });
+          return groups;
         }
 
         function TrashPanelPage() {
@@ -5824,7 +5866,7 @@ function hitSessionLabel(session) {
             });
           };
 
-          var rows = [];
+          var deletedCards = [];
           for (var i = 0; i < view.entries.length; i += 1) {
             (function (entry) {
               var chips = [];
@@ -5853,25 +5895,34 @@ function hitSessionLabel(session) {
                 }));
               }
               var hasTitle = typeof entry.title === "string" && entry.title !== "";
-              rows.push(entryCard({
-                key: entry.name,
-                titleClass: hasTitle ? "wsr-card-title" : "wsr-card-title wsr-card-title-id",
-                title: hasTitle ? entry.title : (entry.sessionId === null ? entry.name : entry.sessionId),
-                titleAttr: entry.sessionId === null ? entry.name : entry.sessionId,
-                chips: chips,
-                path: entry.cwd,
-                danger: iconButton({
-                  icon: "IconCloseOutlineRegular",
-                  label: t("trash.purge"),
-                  danger: true,
-                  onClick: function () { act(entry, "purge"); },
+              var path = typeof entry.workspacePath === "string" && entry.workspacePath !== ""
+                ? entry.workspacePath
+                : (typeof entry.cwd === "string" ? entry.cwd : "");
+              var name = typeof entry.workspace === "string" ? entry.workspace : "";
+              if (name === "" && path !== "") name = baseName(path);
+              deletedCards.push({
+                path: path,
+                name: name,
+                stamp: Number(entry.at) || 0,
+                node: entryCard({
+                  key: entry.name,
+                  titleClass: hasTitle ? "wsr-card-title" : "wsr-card-title wsr-card-title-id",
+                  title: hasTitle ? entry.title : (entry.sessionId === null ? entry.name : entry.sessionId),
+                  titleAttr: entry.sessionId === null ? entry.name : entry.sessionId,
+                  chips: chips,
+                  danger: iconButton({
+                    icon: "IconCloseOutlineRegular",
+                    label: t("trash.purge"),
+                    danger: true,
+                    onClick: function () { act(entry, "purge"); },
+                  }),
+                  actions: actions,
                 }),
-                actions: actions,
-              }));
+              });
             })(view.entries[i]);
           }
 
-          var archivedRows = [];
+          var archivedCards = [];
           var archivedList = Array.isArray(view.archived) ? view.archived : [];
           for (var j = 0; j < archivedList.length; j += 1) {
             (function (entry) {
@@ -5887,55 +5938,101 @@ function hitSessionLabel(session) {
               /* A log that is gone can only be detached from the archive set;
                  the other three actions would all fail with "session not found". */
               var missing = entry.missing === true;
-              archivedRows.push(entryCard({
-                key: entry.sessionId,
-                titleClass: hasTitle ? "wsr-card-title" : "wsr-card-title wsr-card-title-id",
-                title: hasTitle ? entry.title : entry.sessionId,
-                titleAttr: entry.sessionId,
-                chips: chips,
-                path: typeof entry.workspacePath === "string" && entry.workspacePath !== "" ? entry.workspacePath : entry.cwd,
-                /* The destructive action stays alone on the title line; the safe
-                   ones sit in the corner with the rest of the card actions. */
-                danger: missing
-                  ? null
-                  : iconButton({
-                    icon: "IconCloseOutlineRegular",
-                    label: t("archive.forget"),
-                    danger: true,
-                    onClick: function () { actArchived(entry, "forget"); },
-                  }),
-                actions: missing
-                  ? [iconButton({
-                    icon: "IconArchiveOffOutlineRegular",
-                    label: t("archive.detach"),
-                    onClick: function () { actArchived(entry, "detach"); },
-                  })]
-                  : [
-                    iconButton({
-                      icon: "IconRefreshOutlineRegular",
-                      label: t("archive.unarchive"),
-                      onClick: function () { actArchived(entry, "unarchive"); },
+              var path = typeof entry.workspacePath === "string" && entry.workspacePath !== ""
+                ? entry.workspacePath
+                : (typeof entry.cwd === "string" ? entry.cwd : "");
+              var name = typeof entry.workspace === "string" ? entry.workspace : "";
+              if (name === "" && path !== "") name = baseName(path);
+              archivedCards.push({
+                path: path,
+                name: name,
+                stamp: Number(entry.lastAt !== 0 ? entry.lastAt : entry.createdAt) || 0,
+                node: entryCard({
+                  key: entry.sessionId,
+                  titleClass: hasTitle ? "wsr-card-title" : "wsr-card-title wsr-card-title-id",
+                  title: hasTitle ? entry.title : entry.sessionId,
+                  titleAttr: entry.sessionId,
+                  chips: chips,
+                  /* The destructive action stays alone on the title line; the safe
+                     ones sit in the corner with the rest of the card actions. */
+                  danger: missing
+                    ? null
+                    : iconButton({
+                      icon: "IconCloseOutlineRegular",
+                      label: t("archive.forget"),
+                      danger: true,
+                      onClick: function () { actArchived(entry, "forget"); },
                     }),
-                    iconButton({
-                      icon: "IconTrashOutlineRegular",
-                      label: t("archive.delete"),
-                      onClick: function () { actArchived(entry, "delete"); },
-                    }),
-                  ],
-              }));
+                  actions: missing
+                    ? [iconButton({
+                      icon: "IconArchiveOffOutlineRegular",
+                      label: t("archive.detach"),
+                      onClick: function () { actArchived(entry, "detach"); },
+                    })]
+                    : [
+                      iconButton({
+                        icon: "IconRefreshOutlineRegular",
+                        label: t("archive.unarchive"),
+                        onClick: function () { actArchived(entry, "unarchive"); },
+                      }),
+                      iconButton({
+                        icon: "IconTrashOutlineRegular",
+                        label: t("archive.delete"),
+                        onClick: function () { actArchived(entry, "delete"); },
+                      }),
+                    ],
+                }),
+              });
             })(archivedList[j]);
           }
 
-          var archiveSection = view.archived === null ? null : [
-            h("div", { className: "wsr-page-section", key: "archive-head" },
+          /*
+           * Two sections, each grouped by workspace.
+           *
+           * The two Host lists stay independent behind the scenes (a Host without
+           * the archive route still gets a working trash), and on screen they stay
+           * apart too: the kind decides which action a card offers (restore vs
+           * unarchive / detach), so a mixed timeline made the reader check every
+           * card twice to learn what it was. What the two sections share is the
+           * workspace band, because "which project did I put this away from" is the
+           * question both lists answer.
+           */
+          var renderGroups = function (groups) {
+            var nodes = [];
+            for (var groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
+              (function (group) {
+                nodes.push(h("div", { className: "wsr-search-group", key: "group:" + group.key },
+                  h("span", { className: "wsr-search-group-name", title: group.path },
+                    group.name === "" ? t("trash.noWorkspace") : group.name),
+                  h("span", { className: "wsr-search-group-count" }, groupCountText(group.entries.length)),
+                ));
+                nodes.push(h("div", { className: "wsr-card-grid", key: "grid:" + group.key },
+                  group.entries.map(function (card) { return card.node; })));
+              })(groups[groupIndex]);
+            }
+            return nodes;
+          };
+
+          var body = [
+            h("div", { className: "wsr-page-section", key: "trash-head" },
+              h("span", null, t("trash.section.trash")),
+              h("span", { className: "wsr-page-count" }, String(view.entries.length)),
+            ),
+            view.entries.length === 0
+              ? h("div", { className: "wsr-page-note", key: "trash-empty" }, t("trash.empty"))
+              : renderGroups(groupTrashCards(deletedCards)),
+            h("div", { className: "wsr-page-note", key: "trash-note" }, t("trash.note")),
+          ];
+          if (view.archived !== null) {
+            body.push(h("div", { className: "wsr-page-section", key: "archive-head" },
               h("span", null, t("trash.section.archived")),
               h("span", { className: "wsr-page-count" }, String(archivedList.length)),
-            ),
-            archivedList.length === 0
+            ));
+            body.push(archivedList.length === 0
               ? h("div", { className: "wsr-page-note", key: "archive-empty" }, t("archive.empty"))
-              : h("div", { className: "wsr-card-grid", key: "archive-list" }, archivedRows),
-            h("div", { className: "wsr-page-note", key: "archive-note" }, t("archive.description")),
-          ];
+              : renderGroups(groupTrashCards(archivedCards)));
+            body.push(h("div", { className: "wsr-page-note", key: "archive-note" }, t("archive.description")));
+          }
 
           return h("div", { className: "wsr-page" },
             h("div", { className: "wsr-page-head" },
@@ -5953,18 +6050,7 @@ function hitSessionLabel(session) {
             ),
             view.note !== "" ? h("div", { className: "wsr-page-note" }, view.note) : null,
             view.failed !== "" ? h("div", { className: "wsr-page-note wsr-page-error" }, view.failed) : null,
-            !view.loaded ? h("div", { className: "wsr-page-note" }, t("trash.loading"))
-              : [
-                h("div", { className: "wsr-page-section", key: "trash-head" },
-                  h("span", null, t("trash.section.trash")),
-                  h("span", { className: "wsr-page-count" }, String(view.entries.length)),
-                ),
-                view.entries.length === 0
-                  ? h("div", { className: "wsr-page-note", key: "trash-empty" }, t("trash.empty"))
-                  : h("div", { className: "wsr-card-grid", key: "trash-list" }, rows),
-                h("div", { className: "wsr-page-note", key: "trash-note" }, t("trash.note")),
-                archiveSection,
-              ],
+            !view.loaded ? h("div", { className: "wsr-page-note" }, t("trash.loading")) : body,
           );
         }
 
@@ -6420,6 +6506,9 @@ function hitSessionLabel(session) {
         };
 
         exports.__stats = { open: openStatsPanel, close: closeStatsPanel };
+
+        /* Test hook: the trash page groups the two Host lists by directory. */
+        exports.__trash = { group: groupTrashCards };
 
         exports.__search = {
           groupHits: groupHits,

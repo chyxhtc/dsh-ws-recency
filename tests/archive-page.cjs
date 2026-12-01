@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
- * Client-side check for the trash page: it must render the trash and the Host's
- * archive set as two sections, and the archived rows must call the route with the
- * right action (`unarchive` / `delete` / `forget`) for the right session.
+ * Client-side check for the trash page: the trash and the Host's archive set are
+ * two sections, each grouped by workspace, and the archived rows must call the
+ * route with the right action (`unarchive` / `delete` / `forget`) for the right
+ * session.
  *
  * client.js is loaded through the same stub-module protocol as selfcheck.cjs, and
  * `react` is a tiny state machine that re-renders when a setter runs.
@@ -221,6 +222,8 @@ const TRASHED = {
   name: "session-trashed-2026-11-02T06-42-47-578Z",
   sessionId: "session-trashed",
   cwd: "D:\\proj",
+  workspace: "proj",
+  workspacePath: "D:\\proj",
   reason: "delete",
   at: 1760000000000,
   sizeBytes: 1024,
@@ -237,6 +240,7 @@ const ARCHIVED = [
     blank: false,
     workspaceId: "w-proj",
     workspacePath: "D:\\proj",
+    workspace: "proj",
     listed: true,
   },
   {
@@ -264,10 +268,10 @@ fetchAnswer = (body) => {
   const view = mount(TrashPage, {});
   const tree = await view.settle();
 
-  /* ---------- both sections render ------------------------------------- */
+  /* ---------- two sections, each grouped by workspace ------------------- */
   const text = textOf(tree);
-  assert.ok(text.indexOf("Deleted sessions") !== -1, "the trash section has a heading");
-  assert.ok(text.indexOf("Archived sessions") !== -1, "the archive section has a heading");
+  assert.ok(text.indexOf("Deleted sessions") !== -1, "the deleted list keeps its heading");
+  assert.ok(text.indexOf("Archived sessions") !== -1, "the archive list keeps its heading");
   assert.ok(text.indexOf("Fix the build") !== -1, "an archived row shows its title");
   assert.ok(text.indexOf("session-archived-b") !== -1, "a row without a title falls back to the id");
   assert.ok(text.indexOf("blank draft") !== -1, "a blank draft says so");
@@ -277,6 +281,24 @@ fetchAnswer = (body) => {
     ["list", "archived"],
     "one load reads both lists",
   );
+
+  /* Each section groups by workspace, newest first; the kinds never share a
+     grid, because the kind decides which actions a card offers. */
+  const bands = collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-search-group");
+  assert.deepStrictEqual(bands.map((band) => textOf(band)), ["proj1 entry", "proj1 entry", "unregistered1 entry"], "both sections group by workspace, newest first, each with its count");
+  const grids = collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-card-grid");
+  assert.strictEqual(grids.length, 3, "every section's every workspace owns a grid");
+  const cardsOf = (grid) => collect(grid, []).filter((node) => node.props !== undefined && node.props.className === "wsr-card");
+  assert.strictEqual(cardsOf(grids[0]).length, 1, "the deleted grid holds only the deleted card");
+  assert.strictEqual(textOf(grids[0]).indexOf("Fix the build"), -1, "an archived card never shows up in the deleted section");
+  assert.ok(textOf(grids[1]).indexOf("Fix the build") !== -1, "the archived project grid holds its card");
+  assert.strictEqual(textOf(grids[1]).indexOf("session-trashed"), -1, "nor does a deleted card leak into the archive section");
+
+  /* The section heading already says which kind a card is, so no badge repeats
+     it - including the old "record only" one. */
+  assert.strictEqual(collect(tree, []).filter((node) => typeof (node.props || {}).className === "string" && node.props.className.indexOf("wsr-card-badge") !== -1).length, 0, "cards carry no kind badge");
+  assert.strictEqual(text.indexOf("record only"), -1, "a log that is gone gets no extra state badge");
+  assert.strictEqual(collect(tree, []).filter((node) => typeof (node.props || {}).className === "string" && node.props.className.indexOf("wsr-card-path") !== -1).length, 0, "the band names the workspace, so the card drops the path line");
 
   /* ---------- the actions carry the right session ---------------------- */
   const expectAction = async (label, action) => {
@@ -343,8 +365,8 @@ fetchAnswer = (body) => {
   const detachHit = fetchCalls.slice(detachBefore).map((call) => call.body).find((body) => body.action === "detach");
   assert.ok(detachHit !== undefined, "it posts the detach action");
   assert.strictEqual(detachHit.sessionId, "session-archived-b");
-  assert.ok(textOf(tree).indexOf("record only") === -1, "the state badge is gone: the section heading already says it, so the card carries no glyph");
-  assert.strictEqual(collect(tree, []).filter((node) => node.type === "span" && typeof node.props.className === "string" && node.props.className.indexOf("wsr-card-glyph") !== -1).length, 0, "no state glyph on any card");
+  assert.strictEqual(textOf(tree).indexOf("record only"), -1, "the detach-only row still carries no state badge");
+  assert.strictEqual(collect(tree, []).filter((node) => node.type === "span" && typeof node.props.className === "string" && node.props.className.indexOf("wsr-card-glyph") !== -1).length, 0, "no obsolete state glyph remains");
 
   /* ---------- an older host half degrades gracefully ------------------- */
   fetchAnswer = (body) => {
@@ -353,9 +375,11 @@ fetchAnswer = (body) => {
     return { ok: true };
   };
   const legacy = mount(TrashPage, {});
-  const legacyText = textOf(await legacy.settle());
-  assert.ok(legacyText.indexOf("Archived sessions") === -1, "no archive section when the host half cannot list it");
+  const legacyTree = await legacy.settle();
+  const legacyText = textOf(legacyTree);
+  assert.ok(legacyText.indexOf("Archiving is the Host's own view filter") === -1, "no archive wording when the host half cannot list it");
   assert.ok(legacyText.indexOf("The trash is empty.") !== -1, "the trash still renders");
+  assert.strictEqual(collect(legacyTree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-search-group").length, 0, "an empty trash has no workspace groups");
 
-  console.log("archive page ok: two sections, titles, unarchive/delete/forget, record-only detach, legacy host");
+  console.log("archive page ok: two sections, workspace groups, no kind badge, unarchive/delete/forget, record-only detach, legacy host");
 })();
