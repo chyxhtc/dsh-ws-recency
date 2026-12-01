@@ -272,6 +272,11 @@ fetchAnswer = (body) => {
   const text = textOf(tree);
   assert.ok(text.indexOf("Deleted sessions") !== -1, "the deleted list keeps its heading");
   assert.ok(text.indexOf("Archived sessions") !== -1, "the archive list keeps its heading");
+  const sections = collect(tree, []).filter((node) => typeof (node.props || {}).className === "string" && node.props.className.indexOf("wsr-page-section ") === 0);
+  assert.strictEqual(sections.length, 2, "the two kinds are separate headings, not one list");
+  assert.strictEqual(sections[0].props.className, "wsr-page-section wsr-page-section-trash", "the deleted heading names its kind");
+  assert.strictEqual(sections[1].props.className, "wsr-page-section wsr-page-section-archive", "the archived heading names its kind");
+  assert.strictEqual(collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-page-section-mark").length, 2, "each heading carries a kind bar");
   assert.ok(text.indexOf("Fix the build") !== -1, "an archived row shows its title");
   assert.ok(text.indexOf("session-archived-b") !== -1, "a row without a title falls back to the id");
   assert.ok(text.indexOf("blank draft") !== -1, "a blank draft says so");
@@ -284,7 +289,7 @@ fetchAnswer = (body) => {
 
   /* Each section groups by workspace, newest first; the kinds never share a
      grid, because the kind decides which actions a card offers. */
-  const bands = collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-search-group");
+  const bands = collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-ws-group");
   assert.deepStrictEqual(bands.map((band) => textOf(band)), ["proj1 entry", "proj1 entry", "unregistered1 entry"], "both sections group by workspace, newest first, each with its count");
   const grids = collect(tree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-card-grid");
   assert.strictEqual(grids.length, 3, "every section's every workspace owns a grid");
@@ -379,7 +384,7 @@ fetchAnswer = (body) => {
   const legacyText = textOf(legacyTree);
   assert.ok(legacyText.indexOf("Archiving is the Host's own view filter") === -1, "no archive wording when the host half cannot list it");
   assert.ok(legacyText.indexOf("The trash is empty.") !== -1, "the trash still renders");
-  assert.strictEqual(collect(legacyTree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-search-group").length, 0, "an empty trash has no workspace groups");
+  assert.strictEqual(collect(legacyTree, []).filter((node) => node.props !== undefined && node.props.className === "wsr-ws-group").length, 0, "an empty trash has no workspace groups");
 
   console.log("archive page ok: two sections, workspace groups, no kind badge, unarchive/delete/forget, record-only detach, legacy host");
 })();

@@ -321,8 +321,13 @@
 ".wsr-chips{display:flex;flex-wrap:wrap;gap:6px}",
 ".wsr-chip{font-size:11px;line-height:18px;padding:0 7px;border-radius:9px;background:var(--dsw-alias-bg-layer-3,rgba(255,255,255,.06));color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}",
 ".wsr-page-note{font-size:12px;color:var(--dsw-alias-label-tertiary);line-height:1.6}",
-".wsr-page-section{display:flex;align-items:baseline;gap:8px;margin-top:8px;padding-bottom:2px;border-bottom:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}",
-".wsr-page-count{font-weight:400;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}",
+".wsr-page-section{display:flex;align-items:center;gap:9px;margin-top:24px;padding-bottom:7px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));font-size:15px;font-weight:650;letter-spacing:.01em;color:var(--dsw-alias-label-primary)}",
+".wsr-page-section-mark{flex:none;width:3px;height:15px;border-radius:2px;background:var(--dsw-alias-label-tertiary)}",
+".wsr-page-section-trash .wsr-page-section-mark{background:var(--dsw-alias-state-error-primary,#d9534f)}",
+".wsr-page-count{margin-left:auto;flex:none;font-size:11px;font-weight:500;line-height:18px;padding:0 8px;border-radius:9px;background:var(--dsw-alias-bg-layer-3,rgba(255,255,255,.08));color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}",
+".wsr-ws-group{display:flex;align-items:baseline;gap:8px;margin:10px 0 8px;padding:6px 9px;border-radius:6px;background:var(--dsw-alias-bg-layer-3,rgba(255,255,255,.08));border-left:2px solid var(--dsw-alias-border-l2,rgba(255,255,255,.22))}",
+".wsr-ws-group-name{min-width:0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+".wsr-ws-group-count{margin-left:auto;flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}",
 ".wsr-page-title-blank{color:var(--dsw-alias-label-tertiary);font-style:italic}",
           ".wsr-footer-action:active{background:var(--dsw-alias-interactive-bg-active)}",
           ".wsr-footer-action:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px}",
@@ -6001,10 +6006,10 @@ function hitSessionLabel(session) {
             var nodes = [];
             for (var groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
               (function (group) {
-                nodes.push(h("div", { className: "wsr-search-group", key: "group:" + group.key },
-                  h("span", { className: "wsr-search-group-name", title: group.path },
+                nodes.push(h("div", { className: "wsr-ws-group", key: "group:" + group.key },
+                  h("span", { className: "wsr-ws-group-name", title: group.path },
                     group.name === "" ? t("trash.noWorkspace") : group.name),
-                  h("span", { className: "wsr-search-group-count" }, groupCountText(group.entries.length)),
+                  h("span", { className: "wsr-ws-group-count" }, groupCountText(group.entries.length)),
                 ));
                 nodes.push(h("div", { className: "wsr-card-grid", key: "grid:" + group.key },
                   group.entries.map(function (card) { return card.node; })));
@@ -6014,7 +6019,8 @@ function hitSessionLabel(session) {
           };
 
           var body = [
-            h("div", { className: "wsr-page-section", key: "trash-head" },
+            h("div", { className: "wsr-page-section wsr-page-section-trash", key: "trash-head" },
+              h("span", { className: "wsr-page-section-mark" }),
               h("span", null, t("trash.section.trash")),
               h("span", { className: "wsr-page-count" }, String(view.entries.length)),
             ),
@@ -6024,7 +6030,8 @@ function hitSessionLabel(session) {
             h("div", { className: "wsr-page-note", key: "trash-note" }, t("trash.note")),
           ];
           if (view.archived !== null) {
-            body.push(h("div", { className: "wsr-page-section", key: "archive-head" },
+            body.push(h("div", { className: "wsr-page-section wsr-page-section-archive", key: "archive-head" },
+              h("span", { className: "wsr-page-section-mark" }),
               h("span", null, t("trash.section.archived")),
               h("span", { className: "wsr-page-count" }, String(archivedList.length)),
             ));
