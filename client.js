@@ -1138,6 +1138,24 @@
           };
         }
 
+        /**
+         * When the workspace itself was made.
+         *
+         * The Host stores these as ISO strings; a number is already epoch ms. An
+         * empty workspace has no session to date it by, so this is what keeps a
+         * freshly created project at the top instead of at the bottom of the list.
+         */
+        function workspaceCreatedAt(workspace) {
+          var raw = workspace.createdAt;
+          if (raw === undefined || raw === null) raw = workspace.updatedAt;
+          if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+          if (typeof raw === "string" && raw !== "") {
+            var parsed = Date.parse(raw);
+            return Number.isFinite(parsed) ? parsed : 0;
+          }
+          return 0;
+        }
+
         function latestByWorkspace(sessions, workspaces) {
           var map = new Map();
           if (sessions === null || workspaces === null) return map;
@@ -1157,6 +1175,9 @@
               var updated = typeof session.updatedAt === "number" ? session.updatedAt : 0;
               if (updated > latest) latest = updated;
             }
+            /* Nothing to date it by (new project, blank draft or every session
+               archived): the workspace's own creation time is the honest answer. */
+            if (latest === 0) latest = workspaceCreatedAt(workspace);
             map.set(workspace.workspaceId, latest);
           }
           return map;
@@ -6517,6 +6538,9 @@ function hitSessionLabel(session) {
         };
 
         exports.__stats = { open: openStatsPanel, close: closeStatsPanel };
+
+        /* Test hook: how the sidebar ranks a workspace. */
+        exports.__sort = { latestByWorkspace: latestByWorkspace };
 
         /* Test hook: the trash page groups the two Host lists by directory. */
         exports.__trash = { group: groupTrashCards };

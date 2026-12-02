@@ -1479,6 +1479,27 @@ assert.ok(toasts.some((node) => String(node.textContent).indexOf("collapsed") !=
     assert.strictEqual(grouped[0].hits, 4, "the workspace counts its hits");
   }
 
+  /* ---------- workspace ranking: a new empty project still leads -------- */
+  {
+    const sessionAt = Date.parse("2026-06-01T00:00:00.000Z");
+    const ranking = mod.__sort.latestByWorkspace(
+      { byId: { "s-old": { id: "s-old", updatedAt: sessionAt } } },
+      {
+        archivedSessionIds: [],
+        items: [
+          { workspaceId: "w-old", sessionIds: [], createdAt: "2020-01-01T00:00:00.000Z" },
+          { workspaceId: "w-session", sessionIds: ["s-old"] },
+          { workspaceId: "w-new", sessionIds: [], createdAt: "2026-12-02T00:00:00.000Z" },
+          { workspaceId: "w-only-updated", sessionIds: [], updatedAt: "2026-12-03T00:00:00.000Z" },
+        ],
+      },
+    );
+    assert.strictEqual(ranking.get("w-session"), sessionAt, "a workspace with sessions is dated by its newest session");
+    assert.ok(ranking.get("w-new") > ranking.get("w-session"), "a freshly created empty workspace outranks an older session");
+    assert.ok(ranking.get("w-old") < ranking.get("w-session"), "an old empty workspace stays below");
+    assert.ok(ranking.get("w-only-updated") > ranking.get("w-new"), "updatedAt is the fallback when createdAt is missing");
+  }
+
   /* ---------- registrations: one store seat, and no duplicates ------------ */
   {
     const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "client.js"), "utf8");
