@@ -459,6 +459,8 @@
           ".wsr-filter{display:inline-flex;align-items:center;gap:4px;min-width:0}",
           ".wsr-filter-label{flex:none;color:var(--dsw-alias-label-tertiary)}",
           ".wsr-filter-select,.wsr-filter-input{height:24px;box-sizing:border-box;border-radius:6px;border:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.05));color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;padding:0 6px;max-width:170px}",
+".wsr-filter-date{color-scheme:light dark;max-width:150px}",
+".wsr-search-usage{font-size:11px;color:var(--dsw-alias-label-tertiary);line-height:1.6;margin:-2px 0 6px}",
           ".wsr-filter-input{width:120px}",
           ".wsr-seg{display:inline-flex;height:24px;border-radius:6px;border:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));overflow:hidden}",
           ".wsr-seg-item{height:100%;padding:0 8px;border:none;border-left:.5px solid rgba(255,255,255,.12);background:0 0;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:11px;cursor:pointer}",
@@ -635,7 +637,7 @@
           "features.move.title": "移动到工作区",
           "features.move.desc": "把会话改登记到另一个工作区（会重写日志 header，需重启后操作）。",
           "search.title": "搜索会话内容",
-          "search.placeholder": "输入关键词后回车；多个词用空格分隔，要求同时出现",
+          "search.placeholder": "输入关键词后回车；多个词用空格分隔。也可以只选日期看那天的会话",
           "search.run": "搜索",
           "search.searching": "搜索中…",
           "search.indexing": "还有 {n} 个会话正在建立索引，结果会陆续补上…",
@@ -663,7 +665,14 @@
           "search.filterSessionPlaceholder": "包含…（回车）",
           "search.filterRole": "角色",
           "search.filterAll": "全部",
+          "search.filterDate": "日期",
+          "search.filterDateHint": "只看这一天有交互的会话；留空表示不限日期",
+          "search.daySummary": "{n} 个会话在这天有交互 · {ms} ms",
+          "search.dayEmpty": "{date} 没有产生交互的会话。",
+          "search.dayCount": "{n} 条",
           "search.sessionResults": "会话（{n}）",
+          "search.usage": "关键词找说过的话；只选日期列出那天有交互的会话；两者都填 = 那天的命中。",
+          "search.dayResults": "{date} 的会话（{n}）",
           "search.history": "最近搜索",
           "search.historyRun": "再搜一次：{query}",
           "search.historyDrop": "从历史里删除",
@@ -884,7 +893,7 @@
           "features.move.title": "Move to workspace",
           "features.move.desc": "Re-register a session under another workspace (rewrites the log header; restart first).",
           "search.title": "Search session content",
-          "search.placeholder": "Type a word and press Enter; separate words with spaces to require all of them",
+          "search.placeholder": "Type a word and press Enter; or pick a day to list that day's sessions",
           "search.run": "Search",
           "search.searching": "Searching\u2026",
           "search.indexing": "Still indexing {n} session(s); results will fill in\u2026",
@@ -912,7 +921,14 @@
           "search.filterSessionPlaceholder": "title contains… (Enter)",
           "search.filterRole": "Role",
           "search.filterAll": "All",
+          "search.filterDate": "Day",
+          "search.filterDateHint": "Sessions with activity on this day only; empty means any day",
+          "search.daySummary": "{n} session(s) had activity that day \u00b7 {ms} ms",
+          "search.dayEmpty": "No session had activity on {date}.",
+          "search.dayCount": "{n} message(s)",
           "search.sessionResults": "Sessions ({n})",
+          "search.usage": "Words find what was said; a day alone lists the sessions active that day; both narrow each other.",
+          "search.dayResults": "Sessions on {date} ({n})",
           "search.history": "Recent",
           "search.historyRun": "Search again: {query}",
           "search.historyDrop": "Remove from history",
@@ -4134,7 +4150,7 @@
          * Typing `ws:` is a sentence to learn; a select is not. The typed forms
          * still work, and both are merged on the host.
          */
-        var searchFilters = { workspace: "", session: "", role: "" };
+        var searchFilters = { workspace: "", session: "", role: "", date: "" };
 
         /**
          * Recent searches recorded since the plugin loaded.
@@ -4191,30 +4207,32 @@
               workspace: parts[1] === undefined ? "" : parts[1],
               session: parts[2] === undefined ? "" : parts[2],
               role: parts[3] === undefined ? "" : parts[3],
+              date: parts[4] === undefined ? "" : parts[4],
             };
           }
           if (item === null || typeof item !== "object") {
-            return { query: "", workspace: "", session: "", role: "" };
+            return { query: "", workspace: "", session: "", role: "", date: "" };
           }
           return {
             query: typeof item.query === "string" ? item.query : "",
             workspace: typeof item.workspace === "string" ? item.workspace : "",
             session: typeof item.session === "string" ? item.session : "",
             role: typeof item.role === "string" ? item.role : "",
+            date: typeof item.date === "string" ? item.date : "",
           };
         }
 
         /** The stored form: one string, so the store keeps handling it like it always did. */
         function historyEncode(item) {
           var entry = historyEntry(item);
-          return [entry.query, entry.workspace, entry.session, entry.role]
+          return [entry.query, entry.workspace, entry.session, entry.role, entry.date]
             .map(function (part) { return String(part).split(HISTORY_SEP).join(" "); })
             .join(HISTORY_SEP);
         }
 
         function historyKey(item) {
           var entry = historyEntry(item);
-          return entry.query + "\u0000" + entry.workspace + "\u0000" + entry.session + "\u0000" + entry.role;
+          return entry.query + "\u0000" + entry.workspace + "\u0000" + entry.session + "\u0000" + entry.role + "\u0000" + entry.date;
         }
 
         /** What a chip says: the words, plus whichever scope parts it carries. */
@@ -4224,6 +4242,7 @@
           if (entry.workspace !== "") parts.push(entry.workspace);
           if (entry.session !== "") parts.push("in:" + entry.session);
           if (entry.role !== "") parts.push(entry.role === "user" ? "me" : "assistant");
+          if (entry.date !== "") parts.push(entry.date);
           var scope = parts.length > 0 ? " (" + parts.join(" · ") + ")" : "";
           return (entry.query === "" ? "(scope only)" : entry.query) + scope;
         }
@@ -5180,6 +5199,7 @@ function hitSessionLabel(session) {
               typeof item.workspace === "string" && item.workspace !== "" ? h("span", { className: "wsr-hit-ws" }, item.workspace) : null,
             ),
             h("div", { className: "wsr-hit-meta" },
+              Number(item.count) > 0 ? h("span", { className: "wsr-hit-day-count" }, t("search.dayCount", { n: String(item.count) })) : null,
               when !== "" ? h("span", { className: "wsr-hit-time" }, when) : null,
               typeof item.cwd === "string" && item.cwd !== "" ? h("span", { className: "wsr-hit-cwd" }, item.cwd) : null,
             ),
@@ -5224,7 +5244,7 @@ function hitSessionLabel(session) {
             /* nothing to clean */
           }
           var state = react.useState(searchLast === null
-            ? { loaded: false, query: "", hits: [], sessions: [], terms: [], scanned: 0, total: 0, pending: 0, took: 0, busy: false, error: "" }
+            ? { loaded: false, query: "", date: "", hits: [], sessions: [], terms: [], scanned: 0, total: 0, pending: 0, took: 0, busy: false, error: "" }
             : searchLast);
           var view = state[0];
           var setView = state[1];
@@ -5252,18 +5272,19 @@ function hitSessionLabel(session) {
           /* Changing a filter with a query on screen should show the effect at
              once instead of waiting for another Enter. */
           var rerun = function () {
-            if (view.query !== "") run(view.query, false);
+            run(view.query, false);
           };
 
           var run = function (text, refresh) {
             var query = typeof text === "string" ? text.trim() : "";
             searchGeneration += 1;
             var generation = searchGeneration;
-            /* A filter alone is a question too: "which session was that?". */
+            /* A filter alone is a question too: "which session was that?", and a
+               day alone is "which sessions did I talk in that day?". */
             var hasFilters = searchFilters.workspace !== "" || searchFilters.session !== ""
-              || searchFilters.role !== "";
+              || searchFilters.role !== "" || searchFilters.date !== "";
             if (query === "" && !hasFilters) {
-              commit({ loaded: true, query: "", hits: [], terms: [], scanned: 0, total: 0, pending: 0, took: 0, busy: false, error: "" });
+              commit({ loaded: true, query: "", date: "", hits: [], sessions: [], terms: [], scanned: 0, total: 0, pending: 0, took: 0, busy: false, error: "" });
               return;
             }
             var entry = {
@@ -5271,6 +5292,7 @@ function hitSessionLabel(session) {
               workspace: searchFilters.workspace,
               session: searchFilters.session,
               role: searchFilters.role,
+              date: searchFilters.date,
             };
             if (typeof actions.pushSearch === "function") actions.pushSearch(entry);
             var entryKey = historyKey(entry);
@@ -5282,7 +5304,7 @@ function hitSessionLabel(session) {
             }
             searchHistoryMirror = nextMirror;
             historyCleared = false;
-            commit({ loaded: true, query: query, hits: view.hits, terms: view.terms, scanned: view.scanned, total: view.total, pending: view.pending, took: view.took, busy: true, error: "" });
+            commit({ loaded: true, query: query, date: searchFilters.date, hits: view.hits, sessions: view.sessions, terms: view.terms, scanned: view.scanned, total: view.total, pending: view.pending, took: view.took, busy: true, error: "" });
             var ask = function (needRefresh) {
               searchPost({
                 query: query,
@@ -5290,16 +5312,18 @@ function hitSessionLabel(session) {
                 workspace: searchFilters.workspace,
                 session: searchFilters.session,
                 role: searchFilters.role,
+                date: searchFilters.date,
               }).then(function (answer) {
                 if (generation !== searchGeneration) return;
                 var json = answer.json;
                 if (json === null || json.ok !== true) {
-                  commit({ loaded: true, query: query, hits: [], terms: [], scanned: 0, total: 0, pending: 0, took: 0, busy: false, error: t("search.failed") + "HTTP " + answer.status });
+                  commit({ loaded: true, query: query, date: searchFilters.date, hits: [], sessions: [], terms: [], scanned: 0, total: 0, pending: 0, took: 0, busy: false, error: t("search.failed") + "HTTP " + answer.status });
                   return;
                 }
                 commit({
                   loaded: true,
                   query: query,
+                  date: searchFilters.date,
                   hits: Array.isArray(json.hits) ? json.hits : [],
                   sessions: Array.isArray(json.sessions) ? json.sessions : [],
                   terms: Array.isArray(json.terms) ? json.terms : [],
@@ -5317,7 +5341,7 @@ function hitSessionLabel(session) {
                 }
               }).catch(function (error) {
                 if (generation !== searchGeneration) return;
-                commit({ loaded: true, query: query, hits: [], terms: [], scanned: 0, total: 0, pending: 0, took: 0, busy: false, error: t("search.failed") + (error && error.message ? error.message : error) });
+                commit({ loaded: true, query: query, date: searchFilters.date, hits: [], sessions: [], terms: [], scanned: 0, total: 0, pending: 0, took: 0, busy: false, error: t("search.failed") + (error && error.message ? error.message : error) });
               });
             };
             ask(refresh === true);
@@ -5475,6 +5499,19 @@ function hitSessionLabel(session) {
                     })(),
                   ),
                 ),
+                h("label", { className: "wsr-filter" },
+                  h("span", { className: "wsr-filter-label" }, t("search.filterDate")),
+                  h("input", {
+                    type: "date",
+                    className: "wsr-filter-input wsr-filter-date",
+                    value: searchFilters.date,
+                    title: t("search.filterDateHint"),
+                    onChange: function (event) {
+                      searchFilters.date = event.target.value || "";
+                      rerun();
+                    },
+                  }),
+                ),
               ),
               h("button", {
                 type: "button",
@@ -5489,6 +5526,7 @@ function hitSessionLabel(session) {
               input,
               h("button", { type: "button", className: "wsr-btn wsr-btn-primary", onClick: function () { run(searchDraft, false); } }, t("search.run")),
             ),
+            h("div", { className: "wsr-search-usage" }, t("search.usage")),
             h("div", { className: "wsr-search-history" },
               h("span", { className: "wsr-search-history-label" }, t("search.history")),
               historyList.map(function (item, index) {
@@ -5505,6 +5543,7 @@ function hitSessionLabel(session) {
                       searchFilters.workspace = entry.workspace;
                       searchFilters.session = entry.session;
                       searchFilters.role = entry.role;
+                      searchFilters.date = entry.date;
                       filterEpoch += 1;
                       searchDraft = entry.query;
                       run(entry.query, false);
@@ -5548,15 +5587,19 @@ function hitSessionLabel(session) {
               view.error !== "" ? view.error : null,
               view.pending > 0 ? t("search.indexing", { n: String(view.pending) }) : null,
               view.loaded && !view.busy && view.error === ""
-                ? t("search.summary", { hits: String(view.hits.length), sessions: String(view.total), ms: String(view.took) })
+                ? (view.date !== "" && view.hits.length === 0
+                  ? t("search.daySummary", { n: String(Array.isArray(view.sessions) ? view.sessions.length : 0), ms: String(view.took) })
+                  : t("search.summary", { hits: String(view.hits.length), sessions: String(view.total), ms: String(view.took) }))
                 : null,
             ),
             view.loaded && !view.busy && view.hits.length === 0 && sessionRows.length === 0
-              ? h("div", { className: "wsr-page-note" }, t("search.empty"))
+              ? h("div", { className: "wsr-page-note" }, view.date !== "" ? t("search.dayEmpty", { date: view.date }) : t("search.empty"))
               : null,
             sessionRows.length > 0
               ? h("div", { className: "wsr-page-list" },
-                h("div", { className: "wsr-search-group" }, t("search.sessionResults", { n: String(sessionRows.length) })),
+                h("div", { className: "wsr-search-group" }, view.date !== "" && view.hits.length === 0
+                  ? t("search.dayResults", { date: view.date, n: String(sessionRows.length) })
+                  : t("search.sessionResults", { n: String(sessionRows.length) })),
                 sessionRows,
               )
               : null,

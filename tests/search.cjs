@@ -78,7 +78,22 @@ function response() {
     { type: "assistant/message", time: 3040, data: { turn: 2, step: 1, message: { content: [{ type: "text", text: "## Verdict\n\n**the docs say manual** and `code` lives here" }] } } },
   ];
 
-  const logs = { "s-1": s1, "s-2": s2, "s-3": s3 };
+  const dayA = new Date(2026, 11, 1);
+  const dayB = new Date(2026, 11, 2);
+  const hourOf = (day, hour) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour).getTime();
+  const s4 = [
+    { type: "session", id: "s-4", time: hourOf(dayA, 9), data: {} },
+    { type: "turn/start", time: hourOf(dayA, 9), data: { turn: 1 } },
+    { type: "user/message", time: hourOf(dayA, 9), data: { turn: 1, message: { content: [{ type: "text", text: "morning note" }] } } },
+    { type: "assistant/message", time: hourOf(dayA, 18), data: { turn: 1, step: 2, message: { content: [{ type: "text", text: "finished" }] } } },
+  ];
+  const s5 = [
+    { type: "session", id: "s-5", time: hourOf(dayB, 10), data: {} },
+    { type: "turn/start", time: hourOf(dayB, 10), data: { turn: 1 } },
+    { type: "user/message", time: hourOf(dayB, 10), data: { turn: 1, message: { content: [{ type: "text", text: "next day question" }] } } },
+  ];
+
+  const logs = { "s-1": s1, "s-2": s2, "s-3": s3, "s-4": s4, "s-5": s5 };
   const opens = {};
   const ctx = {
     workspaceRegistry: {
@@ -92,6 +107,8 @@ function response() {
         { header: { id: "s-1", title: "Alpha work", cwd: "C:\\work\\", updatedAt: 1100 }, sizeBytes: 10 },
         { header: { id: "s-2", title: "Beta", cwd: "D:\\other", updatedAt: 2100 }, sizeBytes: 20 },
         { header: { id: "s-3", cwd: "C:\\work", updatedAt: 3100 }, sizeBytes: 30 },
+        { header: { id: "s-4", title: "Day four", cwd: "C:\\work", updatedAt: hourOf(dayA, 18) }, sizeBytes: 40 },
+        { header: { id: "s-5", title: "Day five", cwd: "D:\\other", updatedAt: hourOf(dayB, 10) }, sizeBytes: 50 },
       ],
       stat: async (id) => ({ sizeBytes: id.length * 10, revision: "r1", header: { id } }),
       open: async (id) => {
@@ -158,6 +175,23 @@ function response() {
   assert.ok(workspaceOnly.sessions.length >= 1, "a workspace alone lists its sessions");
   const emptyQuery = await mod.searchSessions(ctx, "");
   assert.deepStrictEqual(emptyQuery.hits, [], "an empty query with no filter is not a search");
+
+  /* ---------- a day on its own ------------------------------------------ */
+  const dayOnly = await mod.searchSessions(ctx, "", { date: "2026-12-01" });
+  assert.strictEqual(dayOnly.ok, true);
+  assert.deepStrictEqual(dayOnly.hits, [], "a day lists sessions, not message hits");
+  assert.deepStrictEqual(dayOnly.sessions.map((item) => item.sessionId), ["s-4"], "only the session active that day");
+  assert.strictEqual(dayOnly.sessions[0].count, 2, "every message of that day counts");
+  assert.strictEqual(dayOnly.sessions[0].at, hourOf(dayA, 18), "the last interaction of the day names the row");
+  const dayWithText = await mod.searchSessions(ctx, "morning", { date: "2026-12-01" });
+  assert.ok(dayWithText.hits.length >= 1, "words still match inside the chosen day");
+  assert.ok(dayWithText.hits.every((hit) => hit.sessionId === "s-4"), "messages from other days are dropped");
+  const dayMissed = await mod.searchSessions(ctx, "gamma", { date: "2026-12-01" });
+  assert.strictEqual(dayMissed.hits.length, 0, "a match on another day does not leak into this one");
+  const nextDay = await mod.searchSessions(ctx, "", { date: "2026-12-02" });
+  assert.deepStrictEqual(nextDay.sessions.map((item) => item.sessionId), ["s-5"], "the next day is a different window");
+  const invalidDay = await mod.searchSessions(ctx, "", { date: "2026-12-32" });
+  assert.strictEqual(invalidDay.sessions, undefined, "an impossible date is not a filter");
   /* The transcript is markdown-free: a jump can only find the message if the
      fragment has the markers taken out. */
   assert.ok(Array.isArray(beta.hits[0].seeks) && beta.hits[0].seeks.length >= 1, "a hit carries text fragments to find it by");
@@ -224,7 +258,7 @@ function response() {
   assert.strictEqual(openedAgain, opened, "a repeated query reads only the cache");
 
   const cacheFiles = fs.readdirSync(path.join(home, ".wsr", "search")).filter((name) => name.endsWith(".json"));
-  assert.deepStrictEqual(cacheFiles.sort(), ["s-1.json", "s-2.json", "s-3.json"], "every session keeps its own cache file");
+  assert.deepStrictEqual(cacheFiles.sort(), ["s-1.json", "s-2.json", "s-3.json", "s-4.json", "s-5.json"], "every session keeps its own cache file");
 
   const before = opens["s-1"] || 0;
   await mod.searchSessions(ctx, "build", { refresh: true });

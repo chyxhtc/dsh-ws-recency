@@ -32,7 +32,7 @@ import { dirname, join } from "node:path";
 export const name = "ws-recency";
 
 /** Version marker reported by the health route. */
-export const HOST_VERSION = "0.37.11";
+export const HOST_VERSION = "0.38.0";
 
 /**
  * Exact routes the client half calls. Registered on the bare web server, so they
@@ -1041,6 +1041,38 @@ function matchesQuery(parsed, haystack) {
   return true;
 }
 
+/**
+ * The local calendar day a `YYYY-MM-DD` value names.
+ *
+ * The Host runs on the user's own machine, so "that day" is the machine's day;
+ * building the bounds with the local Date keeps DST-shaped days honest. Anything
+ * that is not a complete date is not a filter at all.
+ */
+function searchDayWindow(value) {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const parts = text.split("-").map(Number);
+  const start = new Date(parts[0], parts[1] - 1, parts[2]).getTime();
+  const end = new Date(parts[0], parts[1] - 1, parts[2] + 1).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  /* 2026-02-31 would otherwise roll into March and silently search the wrong day. */
+  const probe = new Date(start);
+  if (probe.getFullYear() !== parts[0] || probe.getMonth() !== parts[1] - 1 || probe.getDate() !== parts[2]) return null;
+  return { start, end };
+}
+
+/** Role filter, shared by the hit loop and the day listing. */
+function roleMatches(filter, role) {
+  if (filter === "") return true;
+  const actual = String(role || "").toLowerCase();
+  const userish = filter === "user" || filter === "me" || filter === "我";
+  const agentish = filter === "assistant" || filter === "agent" || filter === "助手";
+  if (userish && actual !== "user") return false;
+  if (agentish && actual === "user") return false;
+  return true;
+}
+
 export async function searchSessions(ctx, query, options = {}) {
   const started = Date.now();
   const parsed = parseSearchQuery(query);
@@ -1052,7 +1084,10 @@ export async function searchSessions(ctx, query, options = {}) {
   const terms = parsed.terms;
   const hasFilter = parsed.filters.workspace !== "" || parsed.filters.session !== ""
     || parsed.filters.role !== "";
-  if (terms.length === 0 && parsed.groups.length === 0 && !hasFilter) {
+  /* A day on its own is a question: "which sessions did I talk in that day?". */
+  const dayWindow = searchDayWindow(options.date);
+  const dateOnly = dayWindow !== null && parsed.terms.length === 0 && parsed.groups.length === 0;
+  if (terms.length === 0 && parsed.groups.length === 0 && !hasFilter && dayWindow === null) {
     return { ok: true, query: "", terms: [], hits: [], scanned: 0, total: 0, pending: 0, took: 0 };
   }
 
@@ -1080,7 +1115,7 @@ export async function searchSessions(ctx, query, options = {}) {
 
   /* No words, but a filter: the question is "which session was that?", so the
      answer is sessions, not messages. Listing them needs no transcript work. */
-  if (parsed.terms.length === 0 && parsed.groups.length === 0) {
+  if (parsed.terms.length === 0 && parsed.groups.length === 0 && dayWindow === null) {
     const matchedSessions = [];
     for (const session of sessions) {
       const cwd = normalizedPath(session.header.cwd);
@@ -1117,6 +1152,7 @@ export async function searchSessions(ctx, query, options = {}) {
 
   const refresh = options.refresh === true;
   const hits = [];
+  const daySessions = [];
   let scanned = 0;
   let pending = 0;
   let decoded = 0;
@@ -1165,6 +1201,38 @@ export async function searchSessions(ctx, query, options = {}) {
       const title = (headerTitle + " " + cachedTitle).toLowerCase();
       if (title.indexOf(parsed.filters.session) === -1) continue;
     }
+    /* Day-only question: answer with sessions and how much was said in them,
+       not with message hits. The panel lists one row per session. */
+    if (dateOnly) {
+      let count = 0;
+      let lastAt = 0;
+      let dayTurns = 0;
+      for (const message of cached.messages) {
+        if (message === null || typeof message !== "object") continue;
+        const at = Number(message.at) || 0;
+        if (at < dayWindow.start || at >= dayWindow.end) continue;
+        if (!roleMatches(parsed.filters.role, message.role)) continue;
+        count += 1;
+        if (at > lastAt) lastAt = at;
+        if (Number(message.turn) > dayTurns) dayTurns = Number(message.turn);
+      }
+      if (count === 0) continue;
+      const dayCwd = normalizedPath(session.header.cwd);
+      const dayHeaderTitle = typeof session.header.title === "string" ? session.header.title.trim() : "";
+      const dayCachedTitle = typeof cached.title === "string" ? cached.title.trim() : "";
+      daySessions.push({
+        sessionId: session.id,
+        title: dayHeaderTitle !== "" ? dayHeaderTitle : (dayCachedTitle !== "" ? dayCachedTitle : titleFromMessages(cached.messages, session.id)),
+        workspace: workspaceByPath.get(dayCwd) ?? "",
+        cwd: typeof session.header.cwd === "string" ? session.header.cwd : "",
+        at: lastAt,
+        count,
+        turns: dayTurns,
+        sessionAt: session.updatedAt,
+      });
+      continue;
+    }
+
     scanned += 0;
     let found = 0;
     /* How far down the transcript the last turn sits: the client uses it to jump
@@ -1177,16 +1245,11 @@ export async function searchSessions(ctx, query, options = {}) {
     }
     for (const message of cached.messages) {
       if (message === null || typeof message !== "object" || typeof message.text !== "string") continue;
+      const messageAt = Number(message.at) || 0;
+      if (dayWindow !== null && (messageAt < dayWindow.start || messageAt >= dayWindow.end)) continue;
       const haystack = message.text.toLowerCase();
       if (!matchesQuery(parsed, haystack)) continue;
-      if (parsed.filters.role !== "") {
-        const role = String(message.role || "").toLowerCase();
-        const wanted = parsed.filters.role;
-        const userish = wanted === "user" || wanted === "me" || wanted === "我";
-        const agentish = wanted === "assistant" || wanted === "agent" || wanted === "助手";
-        if (userish && role !== "user") continue;
-        if (agentish && role === "user") continue;
-      }
+      if (!roleMatches(parsed.filters.role, message.role)) continue;
       const needle = terms.length > 0 ? terms[0] : "";
       const { snippet, lead, tail } = searchSnippet(message.text, needle);
       const seeks = searchSeeks(message.text, needle);
@@ -1226,6 +1289,23 @@ export async function searchSessions(ctx, query, options = {}) {
   }
 
   hits.sort((a, b) => b.at - a.at);
+  if (dateOnly) {
+    /* Newest interaction first: the session that ended the day leads. */
+    daySessions.sort((a, b) => b.at - a.at);
+    return {
+      ok: true,
+      query: String(query ?? "").trim(),
+      terms,
+      hits: [],
+      sessions: daySessions.slice(0, SEARCH_TOTAL_CAP),
+      date: options.date,
+      scanned: sessions.length,
+      total: sessions.length,
+      pending,
+      decoded,
+      took: Date.now() - started,
+    };
+  }
   return {
     ok: true,
     query: String(query ?? "").trim(),
@@ -2718,6 +2798,7 @@ export async function handleSearchRequest(ctx, req, res) {
       workspace: body !== null && typeof body.workspace === "string" ? body.workspace : "",
       session: body !== null && typeof body.session === "string" ? body.session : "",
       role: body !== null && typeof body.role === "string" ? body.role : "",
+      date: body !== null && typeof body.date === "string" ? body.date : "",
     });
     sendJson(res, 200, result);
   } catch (error) {

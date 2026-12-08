@@ -1137,6 +1137,10 @@ function textOf(node) {
 
   const searchInput = findNode(searchPage, (node) => node.props !== undefined && node.props.className === "wsr-search-input");
   assert.ok(searchInput !== null, "the search box renders");
+  /* Two entry points share the page, so the panel has to say which is which. */
+  const usageNode = findNode(searchPage, (node) => node.props !== undefined && node.props.className === "wsr-search-usage");
+  assert.ok(usageNode !== null, "the panel explains how words and days differ");
+  assert.ok(/day|日期/i.test(textOf(usageNode)), "the explanation names the day entry point");
 
   /* Recent queries: a chip re-runs one, its × removes it, and Clear empties the
      list. The list lives in the shared store, so it survives a restart. */
@@ -1168,7 +1172,7 @@ function textOf(node) {
   assert.strictEqual(chipButtons[0].children[0], "build failed (Work · assistant)", "the chip shows the query together with its scope");
   chipButtons[1].props.onClick({ stopPropagation() {} });
   assert.deepStrictEqual(dropped[0][0], "drop", "the × removes one entry");
-  assert.deepStrictEqual(dropped[0][1], { query: "build failed", workspace: "Work", session: "", role: "assistant" }, "it removes the entry with its scope, so the same words in another scope survive");
+  assert.deepStrictEqual(dropped[0][1], { query: "build failed", workspace: "Work", session: "", role: "assistant", date: "" }, "it removes the entry with its scope, so the same words in another scope survive");
 
   /* Clicking a chip restores the whole search, not just its words. */
   const applied = [];
@@ -1216,14 +1220,16 @@ function textOf(node) {
   const writeRun = findNode(writePage, (node) => node.props !== undefined && node.props.className === "wsr-btn wsr-btn-primary");
   writeRun.props.onClick();
   assert.strictEqual(pushed.length, 1, "running a search records one entry");
-  assert.deepStrictEqual(pushed[0], { query: "lulu", workspace: "", session: "", role: "" }, "the recorded entry carries the scope as well");
+  assert.deepStrictEqual(pushed[0], { query: "lulu", workspace: "", session: "", role: "", date: "" }, "the recorded entry carries the scope as well");
 
   /* The store keeps one encoded string per search: objects did not survive its
      write path, which is why the chips disappeared after every search. */
-  const encoded = SEARCH.encodeSearch({ query: "CDP", workspace: "Bluegleam", session: "", role: "user" });
+  const encoded = SEARCH.encodeSearch({ query: "CDP", workspace: "Bluegleam", session: "", role: "user", date: "" });
   assert.strictEqual(typeof encoded, "string", "an entry is stored as a string");
-  assert.deepStrictEqual(SEARCH.decodeSearch(encoded), { query: "CDP", workspace: "Bluegleam", session: "", role: "user" }, "and decodes back with its scope");
-  assert.deepStrictEqual(SEARCH.decodeSearch("old entry"), { query: "old entry", workspace: "", session: "", role: "" }, "an entry from an older version still reads");
+  assert.deepStrictEqual(SEARCH.decodeSearch(encoded), { query: "CDP", workspace: "Bluegleam", session: "", role: "user", date: "" }, "and decodes back with its scope");
+  assert.deepStrictEqual(SEARCH.decodeSearch("old entry"), { query: "old entry", workspace: "", session: "", role: "", date: "" }, "an entry from an older version still reads");
+  const datedEntry = SEARCH.encodeSearch({ query: "", workspace: "", session: "", role: "", date: "2026-12-01" });
+  assert.deepStrictEqual(SEARCH.decodeSearch(datedEntry), { query: "", workspace: "", session: "", role: "", date: "2026-12-01" }, "a day-only search survives the history round trip");
   const clearNode = (function find(node) {
     if (node === null || typeof node !== "object") return null;
     if (node.props !== undefined && node.props.className === "wsr-search-history-clear") return node;
@@ -1261,6 +1267,9 @@ function textOf(node) {
     for (const child of node.children || []) walkFilters(child);
   })(filterRow);
   assert.deepStrictEqual(filterText, ["All", "You", "Assistant"], "the role filter offers all three choices");
+  const dateInput = findNode(searchPage, (node) => node.props !== undefined && String(node.props.className || "").indexOf("wsr-filter-date") !== -1);
+  assert.ok(dateInput !== null, "the toolbar offers a day picker");
+  assert.strictEqual(dateInput.props.type, "date", "it is a date control, not a text box");
   const helpButton = findNode(searchPage, (node) => node.props !== undefined && String(node.props.className || "").indexOf("wsr-help") === 0);
   assert.ok(helpButton !== null, "the syntax hint is one click away, not a permanent line");
   assert.strictEqual(findNode(searchPage, (node) => node.props !== undefined && node.props.className === "wsr-search-hint"), null, "the hint stays hidden until asked for");
@@ -1273,6 +1282,14 @@ function textOf(node) {
   const searchCall = global.fetch.calls[beforeSearch];
   assert.ok(String(searchCall.url).indexOf("/ws-recency/search") !== -1, "Enter posts the search route");
   assert.strictEqual(JSON.parse(searchCall.options.body).query, "build failed", "the whole query is sent");
+
+  /* The day is part of the question, so it travels with the query. */
+  SEARCH.filters().date = "2026-12-01";
+  const beforeDateCall = global.fetch.calls.length;
+  searchInput.props.onKeyDown({ key: "Enter", preventDefault() {} });
+  const dateCall = global.fetch.calls[beforeDateCall];
+  assert.strictEqual(JSON.parse(dateCall.options.body).date, "2026-12-01", "the chosen day rides with the query");
+  SEARCH.filters().date = "";
 
   /* A hit names its session and when it was said: without those two, two hits
      from the same workspace read identically. */
