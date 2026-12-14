@@ -2,16 +2,6 @@
 
 DSH 侧栏的会话管理插件：工作区按最近活跃排序、过期历史折叠、三色标记、全局置顶区，外加回收站/归档管理、按来源拆分的 token 统计、会话跨工作区移动、交接到新会话，以及跨会话内容搜索。单独安装即可生效，不依赖其它插件。
 
-## 界面
-
-截图使用示例数据，不是真实会话。
-
-![按关键词搜索：结果按工作区 → 会话 → 轮次分组](https://raw.githubusercontent.com/chyxhtc/dsh-ws-recency/main/docs/search-keyword.png)
-
-![只选日期：列出那天有交互的会话](https://raw.githubusercontent.com/chyxhtc/dsh-ws-recency/main/docs/search-day.png)
-
-![回收站与归档：两个分区，每个工作区一块面板](https://raw.githubusercontent.com/chyxhtc/dsh-ws-recency/main/docs/trash.png)
-
 ## 功能
 
 - **分组排序**：工作区按组内最新活动时间排序，只写宿主的 flex `order`，不改它的数据；还没有会话的新工作区按它自己的创建时间参加排序，不会沉到列表底部。
