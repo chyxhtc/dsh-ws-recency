@@ -1230,6 +1230,7 @@ function textOf(node) {
   assert.deepStrictEqual(SEARCH.decodeSearch("old entry"), { query: "old entry", workspace: "", session: "", role: "", date: "" }, "an entry from an older version still reads");
   const datedEntry = SEARCH.encodeSearch({ query: "", workspace: "", session: "", role: "", date: "2026-12-01" });
   assert.deepStrictEqual(SEARCH.decodeSearch(datedEntry), { query: "", workspace: "", session: "", role: "", date: "2026-12-01" }, "a day-only search survives the history round trip");
+  assert.ok(/2026-12-01/.test(SEARCH.searchLabel({ query: "", date: "2026-12-01" })) && !/scope only/i.test(SEARCH.searchLabel({ query: "", date: "2026-12-01" })), "a day-only chip is named after its date, not after a generic scope");
   const clearNode = (function find(node) {
     if (node === null || typeof node !== "object") return null;
     if (node.props !== undefined && node.props.className === "wsr-search-history-clear") return node;

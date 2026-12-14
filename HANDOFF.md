@@ -432,3 +432,8 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
 - 客户端：`searchFilters.date`；历史条目编码加第 5 段（旧字符串仍可读），chip 标签带日期，点 chip 会恢复当时选的日期；会话行显示“当天 N 条”；汇总行改成“N 个会话在这天有交互”。
 - 测试：`search.cjs` 加 s-4/s-5 两天 fixture（只列当天会话、条数与最后时间、关键词+日期只留当天、非法日期不当过滤）；`selfcheck` 加日期编码/解码、日期控件存在、请求体带 `date`。
 - 说明文案（用户反馈：和普通搜索混在一起难区分）：搜索框下常驻一行「关键词找说过的话；只选日期列出那天有交互的会话；两者都填 = 那天的命中」；占位符改成含日期用法；日期模式的结果标题改成「{date} 的会话（N）」。README 增加「按日期找会话」一节写使用方式与场景。
+
+## 0.38.1
+
+- 历史芯片措辞：只有日期、没有关键词的搜索，芯片以前显示「(scope only) (2026-12-08)」，现在直接以日期命名「只看 2026-12-08」；有词又有日期时日期仍在括号里。i18n 补 `search.dayOnly` / `search.scopeOnly`。`selfcheck` 断言日期-only 芯片以日期命名。
+- README 增加「界面」三张截图（`docs/search-keyword.png`、`docs/search-day.png`、`docs/trash.png`）：用 client.js 的真实组件 + 真实 CSS + 桩 DOM 与示例数据离线渲染、Chrome 无头截图，**不含任何真实会话**。README 里用 raw.githubusercontent 绝对地址，npm 页面也能显示（docs 不进 npm 包）。

@@ -673,6 +673,8 @@
           "search.sessionResults": "会话（{n}）",
           "search.usage": "关键词找说过的话；只选日期列出那天有交互的会话；两者都填 = 那天的命中。",
           "search.dayResults": "{date} 的会话（{n}）",
+          "search.dayOnly": "只看 {date}",
+          "search.scopeOnly": "只看筛选条件",
           "search.history": "最近搜索",
           "search.historyRun": "再搜一次：{query}",
           "search.historyDrop": "从历史里删除",
@@ -929,6 +931,8 @@
           "search.sessionResults": "Sessions ({n})",
           "search.usage": "Words find what was said; a day alone lists the sessions active that day; both narrow each other.",
           "search.dayResults": "Sessions on {date} ({n})",
+          "search.dayOnly": "day {date}",
+          "search.scopeOnly": "(scope only)",
           "search.history": "Recent",
           "search.historyRun": "Search again: {query}",
           "search.historyDrop": "Remove from history",
@@ -4242,9 +4246,19 @@
           if (entry.workspace !== "") parts.push(entry.workspace);
           if (entry.session !== "") parts.push("in:" + entry.session);
           if (entry.role !== "") parts.push(entry.role === "user" ? "me" : "assistant");
-          if (entry.date !== "") parts.push(entry.date);
+          /* A day-only search has no words, so the date is its name; a filter-only
+             one is named after its scope. */
+          var base;
+          if (entry.query !== "") {
+            base = entry.query;
+            if (entry.date !== "") parts.push(entry.date);
+          } else if (entry.date !== "") {
+            base = t("search.dayOnly", { date: entry.date });
+          } else {
+            base = t("search.scopeOnly");
+          }
           var scope = parts.length > 0 ? " (" + parts.join(" · ") + ")" : "";
-          return (entry.query === "" ? "(scope only)" : entry.query) + scope;
+          return base + scope;
         }
 
         /** How many recent queries the panel remembers. */
