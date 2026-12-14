@@ -436,4 +436,4 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
 ## 0.38.1
 
 - 历史芯片措辞：只有日期、没有关键词的搜索，芯片以前显示「(scope only) (2026-12-08)」，现在直接以日期命名「只看 2026-12-08」；有词又有日期时日期仍在括号里。i18n 补 `search.dayOnly` / `search.scopeOnly`。`selfcheck` 断言日期-only 芯片以日期命名。
-- README 增加「界面」三张截图（`docs/search-keyword.png`、`docs/search-day.png`、`docs/trash.png`）：用 client.js 的真实组件 + 真实 CSS + 桩 DOM 与示例数据离线渲染、Chrome 无头截图，**不含任何真实会话**。README 里用 raw.githubusercontent 绝对地址，npm 页面也能显示（docs 不进 npm 包）。
+- README 增加「界面」三张截图（`docs/search-keyword.png`、`docs/search-day.png`、`docs/trash.png`）：这三块本来就是插件自己渲染的页面，直接按页面布局渲染——用 client.js 的真实组件、DSH 自己的主题 CSS（`dsh-client-ui-theme` 的 `base.css` + `design-platform.css`，`body[data-ds-dark-theme]`）、1100px 页宽、桩 DOM 与示例数据离线生成，Chrome 无头截图，**不含任何真实会话**。第一次用自造的近似配色被用户否掉（和实际页面不一致），换成宿主真实 token 后通过。卡片动作行平时是 hover 才显示，截图里常显以便看出有哪些操作。
