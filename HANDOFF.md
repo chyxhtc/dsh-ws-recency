@@ -437,3 +437,13 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
 
 - 历史芯片措辞：只有日期、没有关键词的搜索，芯片以前显示「(scope only) (2026-12-08)」，现在直接以日期命名「只看 2026-12-08」；有词又有日期时日期仍在括号里。i18n 补 `search.dayOnly` / `search.scopeOnly`。`selfcheck` 断言日期-only 芯片以日期命名。
 - README 增加「界面」三张截图（`docs/search-keyword.png`、`docs/search-day.png`、`docs/trash.png`）：这三块本来就是插件自己渲染的页面，直接按页面布局渲染——用 client.js 的真实组件、DSH 自己的主题 CSS（`dsh-client-ui-theme` 的 `base.css` + `design-platform.css`，`body[data-ds-dark-theme]`）、1100px 页宽、桩 DOM 与示例数据离线生成，Chrome 无头截图，**不含任何真实会话**。第一次用自造的近似配色被用户否掉（和实际页面不一致），换成宿主真实 token 后通过。卡片动作行平时是 hover 才显示，截图里常显以便看出有哪些操作。
+
+## 0.38.2
+
+- 适配 DSH 0.3.0-rc.2（Desktop 2.2.0）的兼容核查与声明更新：
+  - 运行中的 DSH 是 0.3.0-rc.2（`cordis_inspect` Runtime.getVersion），`include:ws-recency` 在 `plugin_manager list_plugins` 里是 `active`；当天日志没有 ws-recency 报错或注册被拒。
+  - 逐项核对用到的面仍存在：8 个 slot（`sidebar.session.row.leading`、`sidebar.workspaces.session.menu.item`、`conversation.chat.assistant-actions`、`conversation.chat.turnTail`、`settings.general.item`、`plugins.detail.section`、`sidebar.panellist`、`shell.overlay`）、DOM 钩子（`_groupSection`、`sessionOverflowButton`、`data-row-key`、`data-chat-turn`、`data-conversation-scroll`）、宿主服务（`workspaceRegistry`、`sessionPersistence`、`sessions`、`storageDomain` 的 `session_projcache`）、用到的图标与 `MenuItemButton`/`Switch`。
+  - 相关升级指南：0.2.3-alpha.2 的 `settings.general.item` 仍支持**追加**行（只有替换内置行才要 group slot）；client 包在浏览器里 `require('包名')` 与 `/client` 等价，`@deepseek-ai/dsh-client-store` 不变；list-item-roots 只影响直接子选择器，本插件不查 slot 内部 DOM；v0.2.2-rc.2 起 webServer 路由默认要求认证，插件路由未声明 `auth`（走默认 required），页面同源带 cookie，`trustedOrigin` 检查仍在。
+  - 唯一的真实缺口是版本区间：`>=0.2.0-rc.2 <0.3.0` 现在能匹配 0.3.0-rc.2 只是因为预发布排在 0.3.0 前面，**0.3.0 正式版一到就会被拒**。已改成 `>=0.2.0-rc.2 <0.4.0`，同时保留 0.2.x 支持。
+  - 未验证：认证后的插件路由需要在重启后的应用里打开搜索/回收站各点一次（当天日志无失败记录，但没有主动请求）。
+  - 同批日志还显示其它插件被 0.3.0-rc.2 拒绝而禁用：`dsh-rewind-plugin`、`@michengai/dsh-skills-manager`、`@dsh-external/dsh-redteam-model`（与自己无关，供参考）。

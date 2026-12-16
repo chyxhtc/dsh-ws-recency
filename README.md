@@ -54,6 +54,8 @@ dsh plugin --profile <profile> add https://github.com/chyxhtc/dsh-ws-recency/rel
 
 装完把 `dsh-ws-recency` 加进 `~/.hypers-work/profiles/<profile>/package.json` 的 `dsh.profile.bundles`，重启应用（宿主那半边的路由不热更）。
 
+兼容 DSH 0.2.x 与 0.3.x（在 DSH 0.3.0-rc.2 上验证过）。
+
 ## 设置
 
 **设置 → 通用**：历史折叠天数（1–90）、选中/运行中/等待中的会话不折叠、颜色标记总开关、全局置顶区、把工具参数计入主 agent。
