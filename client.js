@@ -1878,32 +1878,106 @@
          * Both the host's rows and the plugin's own pinned rows read this, so a
          * pinned session keeps the same colour it had inside its group.
          */
+        /**
+         * running / unread / follow-up per session id.
+         *
+         * Both the host's rows and the plugin's own pinned rows read this, so a
+         * pinned session keeps the same colour it had inside its group.
+         *
+         * A subagent is not a sidebar row, but its parent is still working while
+         * it runs. The host reports only the parent's own turn (already ended) and
+         * draws a "subagent running" dot from its own catalog; the plugin has to
+         * read the same fact, or the row shows completed/unread while work goes on.
+         * Two sources give the parent-child link: the host's subagent catalog
+         * projection (`sessions.projectionsBySession[parent].values.subagentCatalog`)
+         * and the session summary's `parentSessionId`; both are walked upward so a
+         * grandchild keeps its grandparent blue too.
+         */
         function statesOf(sessions, statuses, settings) {
           var flags = settings.followUps;
           var byId = sessions.byId || {};
           var states = {};
+          var parentOf = {};
+          var owns = function (bag, key) { return Object.prototype.hasOwnProperty.call(bag, key); };
 
           for (var id in byId) {
-            if (!Object.prototype.hasOwnProperty.call(byId, id)) continue;
-            var session = byId[id];
+            if (!owns(byId, id)) continue;
+            var summary = byId[id];
+            if (summary === null || summary === undefined) continue;
+            var parent = typeof summary.parentSessionId === "string"
+              ? summary.parentSessionId
+              : (typeof summary.parentSession === "string" ? summary.parentSession : "");
+            if (parent !== "" && parent !== id) parentOf[id] = parent;
+          }
+          var projections = sessions.projectionsBySession;
+          if (projections !== undefined && projections !== null) {
+            for (var parentId in projections) {
+              if (!owns(projections, parentId)) continue;
+              var projection = projections[parentId];
+              var values = projection !== null && projection !== undefined ? projection.values : undefined;
+              var catalog = values !== undefined && values !== null ? values.subagentCatalog : undefined;
+              if (!Array.isArray(catalog)) continue;
+              for (var c = 0; c < catalog.length; c += 1) {
+                var child = catalog[c];
+                var childId = child !== null && child !== undefined && typeof child.id === "string" ? child.id : "";
+                if (childId !== "" && childId !== parentId) parentOf[childId] = parentId;
+              }
+            }
+          }
+
+          /* Which sessions are running right now: own status first, summary flag
+             second, for rows and for catalog children that have no row at all. */
+          var runningNow = {};
+          var markRunning = function (key) {
+            if (key === "" || runningNow[key] === true) return;
+            var status = statusOf(statuses, key);
+            if (status !== null) {
+              runningNow[key] = status.running === true;
+              return;
+            }
+            var entry = byId[key];
+            runningNow[key] = entry !== null && entry !== undefined && entry.running === true;
+          };
+          for (var scan in byId) {
+            if (owns(byId, scan)) markRunning(scan);
+          }
+          for (var linked in parentOf) {
+            if (owns(parentOf, linked)) markRunning(linked);
+          }
+
+          var runningAncestor = {};
+          for (var runningId in runningNow) {
+            if (runningNow[runningId] !== true) continue;
+            var current = parentOf[runningId];
+            var seen = {};
+            while (current !== undefined && current !== "" && seen[current] !== true) {
+              seen[current] = true;
+              runningAncestor[current] = true;
+              current = parentOf[current];
+            }
+          }
+
+          for (var stateId in byId) {
+            if (!owns(byId, stateId)) continue;
+            var session = byId[stateId];
             if (session === null || session === undefined) continue;
             if (session.blank === true || session.origin === "subagent") continue;
-            var status = statusOf(statuses, id);
-            var running = status !== null ? status.running === true : session.running === true;
+            var status = statusOf(statuses, stateId);
+            var running = runningNow[stateId] === true || runningAncestor[stateId] === true;
             var unread = status !== null ? status.completionUnread === true : session.completed === true;
             /* The mark is the user's own judgement and survives everything except
                an explicit clear: running / unread only outrank it on screen, and
                once those pass it comes back. It is never dropped just because the
                conversation moved on - continuing a conversation is often the very
                reason a follow-up is still owed. */
-            var flagged = flags[id] !== undefined;
+            var flagged = flags[stateId] !== undefined;
             /* Waiting on the user outranks everything the host itself reports:
                an approval, a plan review or a question is what the row is for now. */
             var pending = status !== null && status.pendingInteraction !== null && status.pendingInteraction !== undefined
               ? status.pendingInteraction.kind
               : undefined;
             var waiting = pending === "approval" || pending === "plan-review" || pending === "question";
-            states[id] = waiting ? "waiting" : running ? "running" : unread ? "unread" : flagged ? "followup" : null;
+            states[stateId] = waiting ? "waiting" : running ? "running" : unread ? "unread" : flagged ? "followup" : null;
           }
           return states;
         }
@@ -6598,6 +6672,9 @@ function hitSessionLabel(session) {
 
         /* Test hook: how the sidebar ranks a workspace. */
         exports.__sort = { latestByWorkspace: latestByWorkspace };
+
+        /* Test hook: the colour state of a session, subagent propagation included. */
+        exports.__states = { of: statesOf };
 
         /* Test hook: the trash page groups the two Host lists by directory. */
         exports.__trash = { group: groupTrashCards };

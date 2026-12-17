@@ -1518,6 +1518,40 @@ assert.ok(toasts.some((node) => String(node.textContent).indexOf("collapsed") !=
     assert.ok(ranking.get("w-only-updated") > ranking.get("w-new"), "updatedAt is the fallback when createdAt is missing");
   }
 
+  /* ---------- states: a parent of a running subagent is still running ----- */
+  {
+    const parent = { id: "P" };
+    const child = { id: "C", origin: "subagent", parentSessionId: "P" };
+    const grand = { id: "G", origin: "subagent", parentSessionId: "C" };
+    const states = mod.__states.of(
+      { byId: { P: parent, C: child, G: grand } },
+      { P: { running: false, completionUnread: true }, C: { running: false }, G: { running: true } },
+      { followUps: {} },
+    );
+    assert.strictEqual(states.P, "running", "a running grandchild keeps the visible ancestor blue");
+    assert.strictEqual(states.C, undefined, "subagents are never themselves sidebar rows");
+    assert.strictEqual(states.G, undefined);
+    const idle = mod.__states.of(
+      { byId: { P: parent, C: child } },
+      { P: { running: false, completionUnread: true }, C: { running: false } },
+      { followUps: {} },
+    );
+    assert.strictEqual(idle.P, "unread", "once no descendant runs, the parent falls back to its own state");
+    const viaSummary = mod.__states.of(
+      { byId: { P: parent, C: { id: "C", origin: "subagent", parentSessionId: "P", running: true } } },
+      {},
+      { followUps: {} },
+    );
+    assert.strictEqual(viaSummary.P, "running", "the summary's running flag counts when no status row exists");
+    const viaCatalog = mod.__states.of(
+      { byId: { P: { id: "P" } }, projectionsBySession: { P: { values: { subagentCatalog: [{ id: "C1" }] } } } },
+      { P: { running: false, completionUnread: true }, C1: { running: true } },
+      { followUps: {} },
+    );
+    assert.strictEqual(viaCatalog.P, "running", "the host's subagent catalog marks the parent running");
+    assert.strictEqual(viaCatalog.C1, undefined, "a catalog child with no summary row stays out of the map");
+  }
+
   /* ---------- registrations: one store seat, and no duplicates ------------ */
   {
     const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "client.js"), "utf8");

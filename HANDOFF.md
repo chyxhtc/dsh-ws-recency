@@ -447,3 +447,13 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   - 唯一的真实缺口是版本区间：`>=0.2.0-rc.2 <0.3.0` 现在能匹配 0.3.0-rc.2 只是因为预发布排在 0.3.0 前面，**0.3.0 正式版一到就会被拒**。已改成 `>=0.2.0-rc.2 <0.4.0`，同时保留 0.2.x 支持。
   - 未验证：认证后的插件路由需要在重启后的应用里打开搜索/回收站各点一次（当天日志无失败记录，但没有主动请求）。
   - 同批日志还显示其它插件被 0.3.0-rc.2 拒绝而禁用：`dsh-rewind-plugin`、`@michengai/dsh-skills-manager`、`@dsh-external/dsh-redteam-model`（与自己无关，供参考）。
+
+## 0.38.3
+
+- 子代理运行时的父会话颜色：主会话自己的回合已经结束、但子代理还在跑时，宿主只按自己的回合报 `running=false`（宿主的状态点另看过 `runningSubagentCount` 加了「子代理运行中」点），插件此前只看 `running/completionUnread`，于是行标题显示成已完成未读（绿）或无色，和实际工作状态不一致。
+- `statesOf` 现在把「有运行中的后代」也算运行中（蓝，优先于已完成未读；被等待/审批状态压过），置顶行的转圈同样生效。父链来源有两个：
+  - 宿主自己的 `session.projectionsBySession[parent].values.subagentCatalog`（与宿主 `runningChildCount` 同一份数据）；
+  - 会话摘要的 `parentSessionId`（`parentSession` 作兜底）。
+  两者合并后沿父链向上走，孙代理在跑也会让祖父保持蓝；子代理本身仍不进颜色表（它不是侧栏行）。
+- `selfcheck` 增加 `__states.of` 断言：祖父链、目录投影、摘要 running 兜底、子代理停止后回落到自己的 unread、子代理不进行表。
+- 未改：等待/审批状态仍只取会话自己的 `pendingInteraction`，不会因为子代理等待而把父会话标成等待。宿主的等待点由宿主画，如需一致可再加。
