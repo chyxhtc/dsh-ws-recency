@@ -485,3 +485,11 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   - 被收起的子代理合并成「其余 N 个」一行（步数/tokens/合计行内占比），点「展开其余 N 个子代理会话」（若一个都没进默认列表则按钮叫「展开全部 N 个子代理会话」）显示全部个体行、隐藏合计行，再点「收起」恢复。
   - 说明文案改为：默认列出占整棵树 ≥1% 的子代理（最多 5 个），其余收在下面可展开。
   - `__stats` 导出 `tree` 测试钩子；`selfcheck` 增加 heavy（3 可见/1 尾）、flat（8 个各 0.1% → 0 可见/8 尾）、cap（7 个 → 5 可见/2 尾）三种形状断言。client.js 改动，host 不变，热更即可。
+
+## 0.38.7
+
+- 会话树支持下钻看单个子代理的统计：
+  - 子代理行（默认可见的和展开后的）可点击/键盘 Enter 打开该会话自身的 `sessionStatistics` 面板（subagent 会话不在侧栏，原来没有别的入口）；主会话行、子代理合计行、「其余 N 个」合计行不可点。
+  - `openStatsPanel(sessionId, { stack })` 带返回栈（模块级 `statsStack`）；标题栏左侧加「← 返回」按钮，点它 pop 一层重新请求上一层统计；面板正文顶部加「当前查看：{title}」标出正在看哪个会话；继续点更深层的子代理行可以继续下钻，返回逐层回去。
+  - 新 i18n：`stats.tree.drill` / `stats.back` / `stats.backTitle` / `stats.drillScope`；`selfcheck` 断言点击第一行请求 `sessionId=sub-1`、出现返回按钮和「Viewing:」、返回后重新请求原会话且返回按钮消失。
+  - 功能改动只在 client.js（热更即可）；index.js 只跟着改了 `HOST_VERSION`。`package.json` 版本号与 `HOST_VERSION` 升到 0.38.7。

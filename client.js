@@ -214,6 +214,10 @@
           ".wsr-modal{width:min(720px,92vw);max-height:84vh;display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-1,#1f2226);color:var(--dsw-alias-label-primary,#e8e8e8);border:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.45);overflow:hidden}",
           ".wsr-modal-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1))}",
           ".wsr-modal-title{font-size:14px;font-weight:600}",
+          ".wsr-stats-head-left{display:flex;align-items:center;gap:8px;min-width:0}",
+          ".wsr-stats-back{border:0;background:0 0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px;border-radius:4px}",
+          ".wsr-stats-back:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.08));color:var(--dsw-alias-label-primary)}",
+          ".wsr-stats-scope{font-size:11px;color:var(--dsw-alias-label-tertiary)}",
           ".wsr-modal-close{border:none;background:transparent;color:var(--dsw-alias-label-tertiary,#9aa0a6);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:4px}",
           ".wsr-modal-close:hover{color:var(--dsw-alias-label-primary,#e8e8e8)}",
           ".wsr-modal-tools{display:flex;align-items:center;gap:8px;flex:none}",
@@ -394,6 +398,8 @@
           ".wsr-tree-note{font-size:11px;color:var(--dsw-alias-label-tertiary);line-height:1.5}",
           ".wsr-tree-row-summary .wsr-tree-label{font-weight:600}",
           ".wsr-tree-row-tail .wsr-tree-label{font-weight:500;color:var(--dsw-alias-label-secondary)}",
+          ".wsr-tree-row-drill{cursor:pointer}",
+          ".wsr-tree-row-drill:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06))}",
           ".wsr-tree-more{align-self:flex-start;border:0;background:0 0;color:var(--dsw-alias-brand-primary,#4f7cff);font:inherit;font-size:11px;padding:2px 0;cursor:pointer}",
           /* Three views, one dialog: distribution, amplification, details. */
           ".wsr-stats-tabs{display:flex;gap:2px;border-bottom:.5px solid rgba(255,255,255,.08)}",
@@ -585,6 +591,10 @@
           "stats.tree.more": "\u5c55\u5f00\u5176\u4f59 {n} \u4e2a\u5b50\u4ee3\u7406\u4f1a\u8bdd",
           "stats.tree.moreAll": "\u5c55\u5f00\u5168\u90e8 {n} \u4e2a\u5b50\u4ee3\u7406\u4f1a\u8bdd",
           "stats.tree.less": "\u6536\u8d77\u5b50\u4ee3\u7406\u5217\u8868",
+          "stats.tree.drill": "\u70b9\u51fb\u67e5\u770b\u8fd9\u4e2a\u5b50\u4ee3\u7406\u4f1a\u8bdd\u7684\u7edf\u8ba1",
+          "stats.back": "\u8fd4\u56de",
+          "stats.backTitle": "\u8fd4\u56de {title}",
+          "stats.drillScope": "\u5f53\u524d\u67e5\u770b\uff1a{title}",
           "stats.tree.note": "\u4e0a\u65b9\u5361\u7247\u53ea\u7edf\u8ba1\u4e3b\u4f1a\u8bdd\uff1b\u8fd9\u91cc\u7ed9\u51fa\u5b50\u4ee3\u7406\u5408\u8ba1\uff0c\u5e76\u9ed8\u8ba4\u5217\u51fa\u5360\u6574\u68f5\u4f1a\u8bdd\u6811 \u22651% \u7684\u5b50\u4ee3\u7406\u4f1a\u8bdd\uff08\u6700\u591a 5 \u4e2a\uff1b\u5176\u4f59\u6536\u5728\u4e0b\u9762\u53ef\u5c55\u5f00\uff09\uff0c\u5c1a\u672a\u5e76\u5165\u5361\u7247\u548c\u56fe\u8868\u3002",
           "stats.col.source": "\u6765\u6e90",
           "stats.col.calls": "\u8c03\u7528",
@@ -856,6 +866,10 @@
           "stats.tree.more": "Show the other {n} subagent sessions",
           "stats.tree.moreAll": "Show all {n} subagent sessions",
           "stats.tree.less": "Collapse the subagent list",
+          "stats.tree.drill": "Open this subagent session's statistics",
+          "stats.back": "Back",
+          "stats.backTitle": "Back to {title}",
+          "stats.drillScope": "Viewing: {title}",
           "stats.tree.note": "The cards above count the main session only; this shows the subagent total and only the subagent sessions that reach 1% of the tree (at most 5; the rest unfold on click), not yet merged into the cards and the chart.",
           "stats.col.source": "source",
           "stats.col.calls": "calls",
@@ -2370,6 +2384,8 @@
         /* ------------------------- token statistics ------------------------- */
 
         var statsModal = null;
+        /** Session panels visited before the current one (drill-down return path). */
+        var statsStack = [];
         /** Which stats tab stays selected across openings. */
         var statsTab = "distribution";
 
@@ -2389,6 +2405,7 @@
         function closeStatsPanel() {
           /* A confirmation may sit on top of the panel it was opened from. */
           closeConfirm(null);
+          statsStack = [];
           if (statsModal !== null) {
             if (typeof statsModal.remove === "function") statsModal.remove();
             statsModal = null;
@@ -3140,6 +3157,13 @@
           while (body.firstChild !== null) body.removeChild(body.firstChild);
           /* A re-render replaces the DOM the hover handlers pointed at. */
           jumpHoverHosts.length = 0;
+          if (statsStack.length > 0) {
+            var scopeTitle = stats.session !== null && stats.session !== undefined
+              && typeof stats.session.title === "string" && stats.session.title.trim() !== ""
+              ? stats.session.title.trim()
+              : t("stats.tree.untitled") + " " + String(stats.session !== null && stats.session !== undefined && stats.session.id !== undefined ? stats.session.id : "").slice(0, 8);
+            body.appendChild(statsDiv("wsr-stats-scope", t("stats.drillScope", { title: scopeTitle })));
+          }
           var totals = stats.totals || {};
           var estimate = stats.estimate || {};
           var agent = estimate.agent || {};
@@ -3212,6 +3236,32 @@
               return row;
             };
             var mainRow = family.sessions[0] !== null && family.sessions[0] !== undefined ? family.sessions[0] : null;
+            var makeDrillable = function (rowEl, id) {
+              if (typeof id !== "string" || id === "") return;
+              rowEl.className += " wsr-tree-row-drill";
+              rowEl.setAttribute("role", "button");
+              rowEl.setAttribute("tabindex", "0");
+              rowEl.setAttribute("title", t("stats.tree.drill"));
+              rowEl.addEventListener("click", function () {
+                var stack = statsStack.slice();
+                var currentId = stats.session !== null && stats.session !== undefined && typeof stats.session.id === "string"
+                  ? stats.session.id
+                  : "";
+                if (currentId !== "") {
+                  stack.push({
+                    id: currentId,
+                    title: typeof stats.session.title === "string" ? stats.session.title : "",
+                  });
+                }
+                openStatsPanel(id, { stack: stack });
+              });
+              rowEl.addEventListener("keydown", function (event) {
+                if (event !== undefined && (event.key === "Enter" || event.key === " ")) {
+                  if (typeof event.preventDefault === "function") event.preventDefault();
+                  rowEl.click();
+                }
+              });
+            };
             if (mainRow !== null) {
               var mainTotals = mainRow.totals !== null && mainRow.totals !== undefined ? mainRow.totals : {};
               appendTreeRow(tree, "main", mainRow.title, mainRow.id, mainRow.steps, Number(mainTotals.totalTokens) || 0, "");
@@ -3243,7 +3293,8 @@
             for (var v = 0; v < visibleRows.length; v += 1) {
               var visibleRow = visibleRows[v];
               var visibleTotals = visibleRow.totals !== null && visibleRow.totals !== undefined ? visibleRow.totals : {};
-              appendTreeRow(tree, "subagent", visibleRow.title, visibleRow.id, visibleRow.steps, Number(visibleTotals.totalTokens) || 0, "");
+              var visibleEl = appendTreeRow(tree, "subagent", visibleRow.title, visibleRow.id, visibleRow.steps, Number(visibleTotals.totalTokens) || 0, "");
+              makeDrillable(visibleEl, visibleRow.id);
             }
             var tailRow = null;
             if (visibleRows.length > 0 && restRows.length > 0) {
@@ -3259,7 +3310,7 @@
                 tree.appendChild(moreBox);
               }
               var childTotals = childRow.totals !== null && childRow.totals !== undefined ? childRow.totals : {};
-              appendTreeRow(
+              var childEl = appendTreeRow(
                 moreBox,
                 "subagent",
                 childRow.title,
@@ -3268,6 +3319,7 @@
                 Number(childTotals.totalTokens) || 0,
                 "",
               );
+              makeDrillable(childEl, childRow.id);
             }
             if (restRows.length > 0) {
               var treeToggle = document.createElement("button");
@@ -3447,14 +3499,37 @@
           body.appendChild(statsDiv("wsr-stats-note wsr-stats-footnote", t("stats.note")));
         }
 
-        function openStatsPanel(sessionId) {
+        function openStatsPanel(sessionId, options) {
           if (typeof document === "undefined") return;
+          var stack = options !== undefined && options !== null && Array.isArray(options.stack) ? options.stack.slice() : [];
           closeStatsPanel();
+          statsStack = stack;
           var backdrop = statsDiv("wsr-modal-backdrop");
           var panel = statsDiv("wsr-modal");
           backdrop.appendChild(panel);
           var head = statsDiv("wsr-modal-head");
-          head.appendChild(statsDiv("wsr-modal-title", t("stats.title")));
+          var headLeft = statsDiv("wsr-stats-head-left");
+          if (statsStack.length > 0) {
+            var backEntry = statsStack[statsStack.length - 1];
+            var back = document.createElement("button");
+            back.type = "button";
+            back.className = "wsr-stats-back";
+            back.textContent = "\u2190 " + t("stats.back");
+            back.setAttribute("title", t("stats.backTitle", {
+              title: typeof backEntry.title === "string" && backEntry.title.trim() !== ""
+                ? backEntry.title.trim()
+                : String(backEntry.id || ""),
+            }));
+            back.addEventListener("click", function () {
+              var entry = statsStack[statsStack.length - 1];
+              if (entry === undefined || entry === null) return;
+              var rest = statsStack.slice(0, statsStack.length - 1);
+              openStatsPanel(entry.id, { stack: rest });
+            });
+            headLeft.appendChild(back);
+          }
+          headLeft.appendChild(statsDiv("wsr-modal-title", t("stats.title")));
+          head.appendChild(headLeft);
           var close = document.createElement("button");
           close.type = "button";
           close.className = "wsr-modal-close";

@@ -950,6 +950,29 @@ function textOf(node) {
   panel.querySelector(".wsr-modal-close").click();
   assert.strictEqual(overlayRoot.children.indexOf(backdrop), -1, "closing removes the modal");
 
+  /* ---------- drill into one subagent session --------------------------- */
+  mod.__stats.open("A-fresh-1");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const drillBackdrop = overlayRoot.children[overlayRoot.children.length - 1];
+  const drillBody = drillBackdrop.children[0].querySelector(".wsr-modal-body");
+  const drillRow = drillBody.querySelector(".wsr-tree-row-drill");
+  assert.ok(drillRow !== null, "shown subagent rows are clickable");
+  const callsBeforeDrill = global.fetch.calls.length;
+  drillRow.click();
+  assert.strictEqual(global.fetch.calls.length, callsBeforeDrill + 1, "clicking a subagent row asks for its statistics");
+  assert.ok(String(global.fetch.calls[callsBeforeDrill].url).indexOf("sessionId=sub-1") !== -1, "the request targets that subagent session");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const drilledPanel = overlayRoot.children[overlayRoot.children.length - 1].children[0];
+  assert.ok(drilledPanel.querySelector(".wsr-stats-back") !== null, "a drilled panel offers a way back");
+  assert.ok(textOf(drilledPanel.querySelector(".wsr-modal-body")).indexOf("Viewing:") !== -1, "the drilled panel names the session being viewed");
+  const callsBeforeBack = global.fetch.calls.length;
+  drilledPanel.querySelector(".wsr-stats-back").click();
+  assert.strictEqual(global.fetch.calls.length, callsBeforeBack + 1, "going back re-requests the original session");
+  assert.ok(String(global.fetch.calls[callsBeforeBack].url).indexOf("sessionId=A-fresh-1") !== -1, "back returns to the panel we came from");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.strictEqual(overlayRoot.children[overlayRoot.children.length - 1].children[0].querySelector(".wsr-stats-back"), null, "the original panel has no back control");
+  overlayRoot.children[overlayRoot.children.length - 1].children[0].querySelector(".wsr-modal-close").click();
+
   /* ---------- composer pill ---------------------------------------- */
   const pill = composerSeat.querySelector("[data-wsr-composer-analysis]");
   assert.ok(pill !== null, "the composer statistics row gains an analysis pill");
