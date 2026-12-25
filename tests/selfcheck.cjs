@@ -654,11 +654,17 @@ function textOf(node) {
       steps: 3,
       totals: { inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 500, totalTokens: 10500 },
       family: {
-        steps: 5,
+        steps: 10,
         totals: { inputTokens: 2000, cacheReadTokens: 18000, outputTokens: 1000, totalTokens: 21000 },
         sessions: [
           { id: "A-fresh-1", title: "demo", origin: "main", parentSession: "", steps: 3, totals: { inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 500, totalTokens: 10500 } },
-          { id: "A-sub-1", title: "helper", origin: "subagent", parentSession: "A-fresh-1", steps: 2, totals: { inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 500, totalTokens: 10500 } },
+          { id: "sub-1", title: "helper 1", origin: "subagent", parentSession: "A-fresh-1", steps: 1, totals: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 4000 } },
+          { id: "sub-2", title: "helper 2", origin: "subagent", parentSession: "A-fresh-1", steps: 1, totals: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 3000 } },
+          { id: "sub-3", title: "helper 3", origin: "subagent", parentSession: "A-fresh-1", steps: 1, totals: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 1500 } },
+          { id: "sub-4", title: "helper 4", origin: "subagent", parentSession: "A-fresh-1", steps: 1, totals: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 800 } },
+          { id: "sub-5", title: "helper 5", origin: "subagent", parentSession: "A-fresh-1", steps: 1, totals: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 600 } },
+          { id: "sub-6", title: "helper 6", origin: "subagent", parentSession: "A-fresh-1", steps: 1, totals: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 400 } },
+          { id: "sub-7", title: "helper 7", origin: "subagent", parentSession: "A-fresh-1", steps: 1, totals: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 200 } },
         ],
       },
       estimate: {
@@ -730,12 +736,24 @@ function textOf(node) {
   assert.ok(tree !== null, "the session tree renders when subagent sessions exist");
   const treeText = textOf(tree);
   assert.ok(treeText.indexOf("Session tree") !== -1, "the tree is titled");
-  assert.ok(treeText.indexOf("2 sessions") !== -1, "the tree counts its sessions");
+  assert.ok(treeText.indexOf("8 sessions") !== -1, "the tree counts its sessions");
   assert.ok(treeText.indexOf("helper") !== -1, "a subagent session is listed by its title");
-  assert.strictEqual(tree.querySelectorAll(".wsr-tree-row").length, 3, "header row + main + one subagent");
+  assert.ok(treeText.indexOf("all subagents (7)") !== -1, "all subagents are summed into one row");
+  assert.strictEqual(tree.querySelectorAll(".wsr-tree-row").length, 10, "header + main + subagent total + all seven subagents");
+  assert.strictEqual(tree.querySelector(".wsr-tree-row-summary").querySelector(".wsr-tree-tokens").textContent, "10.5K", "the subagent total sits in its own row");
   const treeTags = tree.querySelectorAll(".wsr-tree-tag");
   assert.strictEqual(treeTags[0].textContent, "main", "the main session is tagged");
   assert.strictEqual(treeTags[1].textContent, "subagent", "the descendant is tagged");
+  const moreBox = tree.querySelector(".wsr-tree-more-list");
+  assert.ok(moreBox !== null, "small subagent rows start collapsed");
+  assert.strictEqual(moreBox.children.length, 2, "only the five largest subagents show by default");
+  assert.strictEqual(moreBox.style.display, "none");
+  const treeToggle = tree.querySelector(".wsr-tree-more");
+  assert.ok(treeToggle !== null, "the rest of the list has a toggle");
+  treeToggle.click();
+  assert.strictEqual(moreBox.style.display, "", "clicking expands the rest");
+  treeToggle.click();
+  assert.strictEqual(moreBox.style.display, "none", "clicking again collapses it");
 
   /* The amplified section: content x remaining steps, not step tokens. */
   const amplified = body.querySelector(".wsr-amplified");

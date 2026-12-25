@@ -468,3 +468,12 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   - 面板在五张卡片下面渲染 `.wsr-tree`：标题、全树合计（会话数 · tokens · 步数）、表头（会话/步数/合计/占比）、每行带「主会话」或「子代理」标签、标题（空则「未命名 + id 前 8 位」）、步数、tokens、占全树比例，底部一行说明上方卡片只统计主会话、尚未并入图表。
   - 测试：`tests/stats.cjs` 新增 family 用例（主+子+孙、排除 side/无关/缺失、排序、合计、缓存不重复读）；`tests/selfcheck.cjs` 的统计 fixture 加 family 并断言会话树渲染。
   - 宿主改了 index.js，要重启应用后才会返回 family；client.js 部分可以热更。
+
+## 0.38.5
+
+- 会话树默认收起，避免子代理多时页面过长：
+  - 主会话仍单独一行在最前；新增「全部子代理（N 个）」合计行（步数、tokens、占全树百分比）。
+  - 默认只列最大的 5 个子代理会话（按 tokens 降序，`TREE_VISIBLE = 5`），其余放进 `.wsr-tree-more-list`（默认 `display:none`），点「展开其余 N 个子代理会话」显示、再点「收起子代理列表」隐藏。
+  - 说明文案同步改成：卡片只统计主会话；这里给子代理合计并默认展开最大的 5 个。
+  - 只改了 client.js（i18n、样式、renderStats 的树块），host 不变，热更即可；新文案 `stats.tree.childrenTotal` / `stats.tree.more` / `stats.tree.less`。
+  - `tests/selfcheck.cjs` 的 fixture 改为 1 主 + 7 子代理：断言合计行、行数、默认 5 个可见 + 2 个隐藏、按钮展开/收起。
