@@ -493,3 +493,12 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   - `openStatsPanel(sessionId, { stack })` 带返回栈（模块级 `statsStack`）；标题栏左侧加「← 返回」按钮，点它 pop 一层重新请求上一层统计；面板正文顶部加「当前查看：{title}」标出正在看哪个会话；继续点更深层的子代理行可以继续下钻，返回逐层回去。
   - 新 i18n：`stats.tree.drill` / `stats.back` / `stats.backTitle` / `stats.drillScope`；`selfcheck` 断言点击第一行请求 `sessionId=sub-1`、出现返回按钮和「Viewing:」、返回后重新请求原会话且返回按钮消失。
   - 功能改动只在 client.js（热更即可）；index.js 只跟着改了 `HOST_VERSION`。`package.json` 版本号与 `HOST_VERSION` 升到 0.38.7。
+
+## 0.38.8
+
+- 下钻改为同面板原地切换，且返回不再重新统计：
+  - 拆出 `renderStatsHead` / `navigateStats` / `loadStats`。`openStatsPanel` 只在打开时建一次面板骨架（backdrop、head、body），之后的下钻和返回都只重渲染 head 与同一个 body，不关闭/重建 modal，背景页面不动。
+  - 面板打开期间 `statsResults`（sessionId → stats）缓存结果：父会话首次已取过，点返回直接用缓存渲染，不发请求、不重新解码日志；同一会话再次进入也命中缓存。关掉面板时清空缓存。
+  - 下钻时保留当前 `body.scrollTop`，返回时按 `statsStack` 条目里记录的滚动位置恢复；stack 项现在带 `scroll`。
+  - `loadStats` 用 `statsGeneration` 代次 + AbortController 取消过期请求，快速来回点时旧响应不会覆盖新内容。
+  - `selfcheck` 改为断言：点行不新建 modal、body 是同一个、下钻保留滚动 40、返回不增加 fetch 次数、回到父会话内容、返回后滚动回到 40、返回按钮消失。

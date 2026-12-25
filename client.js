@@ -2386,6 +2386,12 @@
         var statsModal = null;
         /** Session panels visited before the current one (drill-down return path). */
         var statsStack = [];
+        /** The open panel's parts and the statistics already fetched while it is open. */
+        var statsBody = null;
+        var statsHead = null;
+        var statsResults = new Map();
+        var statsCancel = null;
+        var statsGeneration = 0;
         /** Which stats tab stays selected across openings. */
         var statsTab = "distribution";
 
@@ -2405,6 +2411,10 @@
         function closeStatsPanel() {
           /* A confirmation may sit on top of the panel it was opened from. */
           closeConfirm(null);
+          cancelStatsRequest();
+          statsResults.clear();
+          statsBody = null;
+          statsHead = null;
           statsStack = [];
           if (statsModal !== null) {
             if (typeof statsModal.remove === "function") statsModal.remove();
@@ -2417,6 +2427,16 @@
 
         function onStatsKey(event) {
           if (event !== undefined && event.key === "Escape") closeStatsPanel();
+        }
+
+        /** Stop the request a closed or replaced panel no longer needs. */
+        function cancelStatsRequest() {
+          statsGeneration += 1;
+          var cancel = statsCancel;
+          statsCancel = null;
+          if (typeof cancel === "function") {
+            try { cancel(); } catch (error) { /* best effort */ }
+          }
         }
 
         function statsDiv(className, text) {
@@ -3251,9 +3271,10 @@
                   stack.push({
                     id: currentId,
                     title: typeof stats.session.title === "string" ? stats.session.title : "",
+                    scroll: statsBody !== null ? statsBody.scrollTop : undefined,
                   });
                 }
-                openStatsPanel(id, { stack: stack });
+                navigateStats(id, stack);
               });
               rowEl.addEventListener("keydown", function (event) {
                 if (event !== undefined && (event.key === "Enter" || event.key === " ")) {
@@ -3499,15 +3520,11 @@
           body.appendChild(statsDiv("wsr-stats-note wsr-stats-footnote", t("stats.note")));
         }
 
-        function openStatsPanel(sessionId, options) {
-          if (typeof document === "undefined") return;
-          var stack = options !== undefined && options !== null && Array.isArray(options.stack) ? options.stack.slice() : [];
-          closeStatsPanel();
-          statsStack = stack;
-          var backdrop = statsDiv("wsr-modal-backdrop");
-          var panel = statsDiv("wsr-modal");
-          backdrop.appendChild(panel);
-          var head = statsDiv("wsr-modal-head");
+        /** Rebuild the header for the current stack (back button only when drilled). */
+        function renderStatsHead() {
+          var head = statsHead;
+          if (head === null) return;
+          while (head.firstChild !== null) head.removeChild(head.firstChild);
           var headLeft = statsDiv("wsr-stats-head-left");
           if (statsStack.length > 0) {
             var backEntry = statsStack[statsStack.length - 1];
@@ -3524,7 +3541,8 @@
               var entry = statsStack[statsStack.length - 1];
               if (entry === undefined || entry === null) return;
               var rest = statsStack.slice(0, statsStack.length - 1);
-              openStatsPanel(entry.id, { stack: rest });
+              var scroll = typeof entry.scroll === "number" ? entry.scroll : undefined;
+              navigateStats(entry.id, rest, scroll);
             });
             headLeft.appendChild(back);
           }
@@ -3536,19 +3554,50 @@
           close.textContent = "\u00d7";
           close.addEventListener("click", closeStatsPanel);
           head.appendChild(close);
-          panel.appendChild(head);
-          var body = statsDiv("wsr-modal-body");
-          body.textContent = t("stats.loading");
-          panel.appendChild(body);
-          backdrop.addEventListener("click", function (event) {
-            if (event !== undefined && event.target === backdrop) closeStatsPanel();
-          });
-          document.body.appendChild(backdrop);
-          statsModal = backdrop;
-          document.addEventListener("keydown", onStatsKey);
+        }
 
+        /**
+         * Show one session's statistics inside the already open panel.
+         *
+         * A drill swaps only the panel body, so the modal, its header and the
+         * page behind it stay where they were. Results stay cached for the life
+         * of the panel: going back re-renders the previous session from that
+         * cache instead of asking the host to decode the log again. The current
+         * scroll position carries over to the drilled view, and a recorded
+         * position is restored when going back.
+         */
+        function navigateStats(sessionId, stack, scrollTop) {
+          if (statsBody === null || statsModal === null) {
+            openStatsPanel(sessionId, { stack: stack });
+            return;
+          }
+          statsStack = Array.isArray(stack) ? stack.slice() : [];
+          renderStatsHead();
+          var body = statsBody;
+          var target = typeof scrollTop === "number" ? scrollTop : body.scrollTop;
+          var cached = statsResults.get(sessionId);
+          if (cached !== undefined) {
+            cancelStatsRequest();
+            renderStats(body, cached);
+            body.scrollTop = target;
+            return;
+          }
+          loadStats(sessionId, target);
+        }
+
+        /** Fetch one session's statistics and render them into the open panel. */
+        function loadStats(sessionId, scrollTop) {
+          var body = statsBody;
+          if (body === null) return;
+          cancelStatsRequest();
+          var generation = statsGeneration;
           var controller = typeof AbortController === "function" ? new AbortController() : null;
           var timer = controller === null ? null : window.setTimeout(function () { controller.abort(); }, 180000);
+          statsCancel = function () {
+            if (controller !== null) controller.abort();
+            if (timer !== null) window.clearTimeout(timer);
+          };
+          body.textContent = t("stats.loading");
           var request = fetch("/ws-recency/session-stats?sessionId=" + encodeURIComponent(sessionId), {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -3567,8 +3616,12 @@
           });
 
           request.then(function (result) {
+            if (generation !== statsGeneration || statsBody !== body) return;
             if (result.status === 200 && result.json !== null && result.json.ok === true) {
+              statsResults.set(sessionId, result.json.stats);
               renderStats(body, result.json.stats);
+              body.scrollTop = scrollTop;
+              statsCancel = null;
               return;
             }
             var reason = (result.json !== null && result.json.error)
@@ -3580,17 +3633,48 @@
             return fetch("/ws-recency/health").then(function (response) {
               return response.text();
             }).then(function (text) {
+              if (generation !== statsGeneration || statsBody !== body) return;
               var health = null;
               try { health = JSON.parse(text); } catch (error) { health = null; }
               body.textContent += health !== null && health.ok === true
                 ? t("stats.diagnose.unmounted")
                 : t("stats.diagnose.noHost");
+              statsCancel = null;
             }).catch(function () {
+              if (generation !== statsGeneration || statsBody !== body) return;
               body.textContent += t("stats.diagnose.noHost");
+              statsCancel = null;
             });
           }).catch(function (error) {
+            if (generation !== statsGeneration || statsBody !== body) return;
             body.textContent = t("stats.failed") + (error && error.message ? error.message : error);
+            statsCancel = null;
           });
+        }
+
+        function openStatsPanel(sessionId, options) {
+          if (typeof document === "undefined") return;
+          var stack = options !== undefined && options !== null && Array.isArray(options.stack) ? options.stack.slice() : [];
+          closeStatsPanel();
+          statsStack = stack;
+          var backdrop = statsDiv("wsr-modal-backdrop");
+          var panel = statsDiv("wsr-modal");
+          backdrop.appendChild(panel);
+          var head = statsDiv("wsr-modal-head");
+          panel.appendChild(head);
+          var body = statsDiv("wsr-modal-body");
+          body.textContent = t("stats.loading");
+          panel.appendChild(body);
+          backdrop.addEventListener("click", function (event) {
+            if (event !== undefined && event.target === backdrop) closeStatsPanel();
+          });
+          document.body.appendChild(backdrop);
+          statsModal = backdrop;
+          statsHead = head;
+          statsBody = body;
+          document.addEventListener("keydown", onStatsKey);
+          renderStatsHead();
+          loadStats(sessionId, 0);
         }
 
         /** Which workspace currently owns a session, per the client snapshot. */
