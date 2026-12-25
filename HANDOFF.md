@@ -477,3 +477,11 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   - 说明文案同步改成：卡片只统计主会话；这里给子代理合计并默认展开最大的 5 个。
   - 只改了 client.js（i18n、样式、renderStats 的树块），host 不变，热更即可；新文案 `stats.tree.childrenTotal` / `stats.tree.more` / `stats.tree.less`。
   - `tests/selfcheck.cjs` 的 fixture 改为 1 主 + 7 子代理：断言合计行、行数、默认 5 个可见 + 2 个隐藏、按钮展开/收起。
+
+## 0.38.6
+
+- 会话树的默认行改成自适应（用户反馈：子代理占比有的会话 49%，有的才 1.3%，固定前 5 个在不同会话里意义不同）：
+  - 新增 `treeVisibleChildren(children, familyTotal)`：按 token 降序，只给占整棵树 ≥1% 的子代理单独一行，最多 5 个；其余进 `rest`。不再固定展示前 5 个。
+  - 被收起的子代理合并成「其余 N 个」一行（步数/tokens/合计行内占比），点「展开其余 N 个子代理会话」（若一个都没进默认列表则按钮叫「展开全部 N 个子代理会话」）显示全部个体行、隐藏合计行，再点「收起」恢复。
+  - 说明文案改为：默认列出占整棵树 ≥1% 的子代理（最多 5 个），其余收在下面可展开。
+  - `__stats` 导出 `tree` 测试钩子；`selfcheck` 增加 heavy（3 可见/1 尾）、flat（8 个各 0.1% → 0 可见/8 尾）、cap（7 个 → 5 可见/2 尾）三种形状断言。client.js 改动，host 不变，热更即可。

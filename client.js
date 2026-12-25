@@ -393,6 +393,7 @@
           ".wsr-tree-share{color:var(--dsw-alias-label-tertiary)}",
           ".wsr-tree-note{font-size:11px;color:var(--dsw-alias-label-tertiary);line-height:1.5}",
           ".wsr-tree-row-summary .wsr-tree-label{font-weight:600}",
+          ".wsr-tree-row-tail .wsr-tree-label{font-weight:500;color:var(--dsw-alias-label-secondary)}",
           ".wsr-tree-more{align-self:flex-start;border:0;background:0 0;color:var(--dsw-alias-brand-primary,#4f7cff);font:inherit;font-size:11px;padding:2px 0;cursor:pointer}",
           /* Three views, one dialog: distribution, amplification, details. */
           ".wsr-stats-tabs{display:flex;gap:2px;border-bottom:.5px solid rgba(255,255,255,.08)}",
@@ -580,9 +581,11 @@
           "stats.tree.subagent": "\u5b50\u4ee3\u7406",
           "stats.tree.untitled": "\u672a\u547d\u540d",
           "stats.tree.childrenTotal": "\u5168\u90e8\u5b50\u4ee3\u7406\uff08{n} \u4e2a\uff09",
+          "stats.tree.rest": "\u5176\u4f59 {n} \u4e2a",
           "stats.tree.more": "\u5c55\u5f00\u5176\u4f59 {n} \u4e2a\u5b50\u4ee3\u7406\u4f1a\u8bdd",
+          "stats.tree.moreAll": "\u5c55\u5f00\u5168\u90e8 {n} \u4e2a\u5b50\u4ee3\u7406\u4f1a\u8bdd",
           "stats.tree.less": "\u6536\u8d77\u5b50\u4ee3\u7406\u5217\u8868",
-          "stats.tree.note": "\u4e0a\u65b9\u5361\u7247\u53ea\u7edf\u8ba1\u4e3b\u4f1a\u8bdd\uff1b\u8fd9\u91cc\u7ed9\u51fa\u5b50\u4ee3\u7406\u5408\u8ba1\u5e76\u9ed8\u8ba4\u5c55\u5f00\u6700\u5927\u7684 5 \u4e2a\u5b50\u4ee3\u7406\u4f1a\u8bdd\uff08\u5176\u4f59\u53ef\u5c55\u5f00\uff09\uff0c\u5c1a\u672a\u5e76\u5165\u5361\u7247\u548c\u56fe\u8868\u3002",
+          "stats.tree.note": "\u4e0a\u65b9\u5361\u7247\u53ea\u7edf\u8ba1\u4e3b\u4f1a\u8bdd\uff1b\u8fd9\u91cc\u7ed9\u51fa\u5b50\u4ee3\u7406\u5408\u8ba1\uff0c\u5e76\u9ed8\u8ba4\u5217\u51fa\u5360\u6574\u68f5\u4f1a\u8bdd\u6811 \u22651% \u7684\u5b50\u4ee3\u7406\u4f1a\u8bdd\uff08\u6700\u591a 5 \u4e2a\uff1b\u5176\u4f59\u6536\u5728\u4e0b\u9762\u53ef\u5c55\u5f00\uff09\uff0c\u5c1a\u672a\u5e76\u5165\u5361\u7247\u548c\u56fe\u8868\u3002",
           "stats.col.source": "\u6765\u6e90",
           "stats.col.calls": "\u8c03\u7528",
           "stats.callsShort": "{n} 次",
@@ -849,9 +852,11 @@
           "stats.tree.subagent": "subagent",
           "stats.tree.untitled": "untitled",
           "stats.tree.childrenTotal": "all subagents ({n})",
+          "stats.tree.rest": "other {n}",
           "stats.tree.more": "Show the other {n} subagent sessions",
+          "stats.tree.moreAll": "Show all {n} subagent sessions",
           "stats.tree.less": "Collapse the subagent list",
-          "stats.tree.note": "The cards above count the main session only; this shows the subagent total and the 5 largest subagent sessions (the rest unfold on click), not yet merged into the cards and the chart.",
+          "stats.tree.note": "The cards above count the main session only; this shows the subagent total and only the subagent sessions that reach 1% of the tree (at most 5; the rest unfold on click), not yet merged into the cards and the chart.",
           "stats.col.source": "source",
           "stats.col.calls": "calls",
           "stats.callsShort": "{n}x",
@@ -3107,6 +3112,29 @@
           return { top: section, ranking: ranking };
         }
 
+        /**
+         * Pick which subagent sessions deserve their own row by default.
+         *
+         * A session's subagent share varies widely: one tree can put half its
+         * tokens in subagents, another only a percent. So rank by token and show
+         * only the ones that reach 1% of the whole tree, at most five; everything
+         * else is the tail and stays behind the expand control. The caller adds
+         * one aggregate row for the tail, so no usage disappears from the sum.
+         */
+        function treeVisibleChildren(children, familyTotal) {
+          var visible = [];
+          var rest = [];
+          var list = Array.isArray(children) ? children : [];
+          for (var i = 0; i < list.length; i += 1) {
+            var row = list[i];
+            if (row === null || row === undefined) continue;
+            var tokens = row.totals !== null && row.totals !== undefined ? Number(row.totals.totalTokens) || 0 : 0;
+            if (visible.length < 5 && familyTotal > 0 && tokens / familyTotal >= 0.01) visible.push(row);
+            else rest.push(row);
+          }
+          return { visible: visible, rest: rest };
+        }
+
         function renderStats(body, stats) {
           body.textContent = "";
           while (body.firstChild !== null) body.removeChild(body.firstChild);
@@ -3141,12 +3169,12 @@
 
           /* The session tree, shown only when there are descendants to compare:
              a subagent or teammate is its own session. One summary row for all
-             subagents and the largest few sessions answer "how much is subagent
-             work" without a page-long list; the rest stay one click away.
+             subagents and only the sessions that reach 1% of the tree answer
+             "how much is subagent work" without noise; the tail stays one click
+             away and is summed into one row.
              Nothing here is merged into the cards or the chart yet. */
           var family = stats.family;
           if (family !== null && family !== undefined && Array.isArray(family.sessions) && family.sessions.length > 1) {
-            var TREE_VISIBLE = 5;
             var familyTotals = family.totals !== null && family.totals !== undefined ? family.totals : {};
             var familyTotal = Number(familyTotals.totalTokens) || 0;
             var tree = statsDiv("wsr-tree");
@@ -3200,19 +3228,39 @@
             if (childRows.length > 0) {
               appendTreeRow(tree, "subagent", t("stats.tree.childrenTotal", { n: childRows.length }), "", childSteps, childTokens, "wsr-tree-row-summary");
             }
-            var moreCount = Math.max(0, childRows.length - TREE_VISIBLE);
+            var picked = treeVisibleChildren(childRows, familyTotal);
+            var visibleRows = picked.visible;
+            var restRows = picked.rest;
+            var restSteps = 0;
+            var restTokens = 0;
+            for (var r = 0; r < restRows.length; r += 1) {
+              var restRow = restRows[r];
+              if (restRow === null || restRow === undefined) continue;
+              var restTotals = restRow.totals !== null && restRow.totals !== undefined ? restRow.totals : {};
+              restSteps += Number(restRow.steps) || 0;
+              restTokens += Number(restTotals.totalTokens) || 0;
+            }
+            for (var v = 0; v < visibleRows.length; v += 1) {
+              var visibleRow = visibleRows[v];
+              var visibleTotals = visibleRow.totals !== null && visibleRow.totals !== undefined ? visibleRow.totals : {};
+              appendTreeRow(tree, "subagent", visibleRow.title, visibleRow.id, visibleRow.steps, Number(visibleTotals.totalTokens) || 0, "");
+            }
+            var tailRow = null;
+            if (visibleRows.length > 0 && restRows.length > 0) {
+              tailRow = appendTreeRow(tree, "subagent", t("stats.tree.rest", { n: restRows.length }), "", restSteps, restTokens, "wsr-tree-row-tail");
+            }
             var moreBox = null;
-            for (var k = 0; k < childRows.length; k += 1) {
-              var childRow = childRows[k];
+            for (var k = 0; k < restRows.length; k += 1) {
+              var childRow = restRows[k];
               if (childRow === null || childRow === undefined) continue;
-              if (moreCount > 0 && k >= TREE_VISIBLE && moreBox === null) {
+              if (moreBox === null) {
                 moreBox = statsDiv("wsr-tree-more-list");
                 moreBox.style.display = "none";
                 tree.appendChild(moreBox);
               }
               var childTotals = childRow.totals !== null && childRow.totals !== undefined ? childRow.totals : {};
               appendTreeRow(
-                moreBox !== null && k >= TREE_VISIBLE ? moreBox : tree,
+                moreBox,
                 "subagent",
                 childRow.title,
                 childRow.id,
@@ -3221,16 +3269,23 @@
                 "",
               );
             }
-            if (moreCount > 0) {
+            if (restRows.length > 0) {
               var treeToggle = document.createElement("button");
               treeToggle.type = "button";
               treeToggle.className = "wsr-tree-more";
-              treeToggle.textContent = t("stats.tree.more", { n: moreCount });
+              treeToggle.textContent = visibleRows.length > 0
+                ? t("stats.tree.more", { n: restRows.length })
+                : t("stats.tree.moreAll", { n: restRows.length });
               treeToggle.addEventListener("click", function () {
                 if (moreBox === null) return;
                 var expanded = moreBox.style.display !== "none";
                 moreBox.style.display = expanded ? "none" : "";
-                treeToggle.textContent = expanded ? t("stats.tree.more", { n: moreCount }) : t("stats.tree.less");
+                if (tailRow !== null) tailRow.style.display = expanded ? "" : "none";
+                treeToggle.textContent = expanded
+                  ? (visibleRows.length > 0
+                    ? t("stats.tree.more", { n: restRows.length })
+                    : t("stats.tree.moreAll", { n: restRows.length }))
+                  : t("stats.tree.less");
               });
               tree.appendChild(treeToggle);
             }
@@ -6803,7 +6858,7 @@ function hitSessionLabel(session) {
           readStored: readStoredFeatures,
         };
 
-        exports.__stats = { open: openStatsPanel, close: closeStatsPanel };
+        exports.__stats = { open: openStatsPanel, close: closeStatsPanel, tree: treeVisibleChildren };
 
         /* Test hook: how the sidebar ranks a workspace. */
         exports.__sort = { latestByWorkspace: latestByWorkspace };

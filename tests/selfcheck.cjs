@@ -739,21 +739,41 @@ function textOf(node) {
   assert.ok(treeText.indexOf("8 sessions") !== -1, "the tree counts its sessions");
   assert.ok(treeText.indexOf("helper") !== -1, "a subagent session is listed by its title");
   assert.ok(treeText.indexOf("all subagents (7)") !== -1, "all subagents are summed into one row");
-  assert.strictEqual(tree.querySelectorAll(".wsr-tree-row").length, 10, "header + main + subagent total + all seven subagents");
+  assert.strictEqual(tree.querySelectorAll(".wsr-tree-row").length, 11, "header + main + subagent total + five shown + tail + two hidden");
   assert.strictEqual(tree.querySelector(".wsr-tree-row-summary").querySelector(".wsr-tree-tokens").textContent, "10.5K", "the subagent total sits in its own row");
+  const tailRow = tree.querySelector(".wsr-tree-row-tail");
+  assert.ok(tailRow !== null, "the small subagents are summed into a tail row");
+  assert.strictEqual(tailRow.querySelector(".wsr-tree-tokens").textContent, "600", "the tail row carries the hidden sessions' tokens");
   const treeTags = tree.querySelectorAll(".wsr-tree-tag");
   assert.strictEqual(treeTags[0].textContent, "main", "the main session is tagged");
   assert.strictEqual(treeTags[1].textContent, "subagent", "the descendant is tagged");
   const moreBox = tree.querySelector(".wsr-tree-more-list");
   assert.ok(moreBox !== null, "small subagent rows start collapsed");
-  assert.strictEqual(moreBox.children.length, 2, "only the five largest subagents show by default");
+  assert.strictEqual(moreBox.children.length, 2, "a 1%-or-larger threshold plus the five-row cap leaves two in the tail");
   assert.strictEqual(moreBox.style.display, "none");
   const treeToggle = tree.querySelector(".wsr-tree-more");
   assert.ok(treeToggle !== null, "the rest of the list has a toggle");
   treeToggle.click();
   assert.strictEqual(moreBox.style.display, "", "clicking expands the rest");
+  assert.strictEqual(tailRow.style.display, "none", "the tail row gives way to the individual rows while expanded");
   treeToggle.click();
   assert.strictEqual(moreBox.style.display, "none", "clicking again collapses it");
+  assert.strictEqual(tailRow.style.display, "", "the tail row returns when the list collapses");
+  /* The default rows adapt to the tree's shape instead of always showing five. */
+  const heavyTree = mod.__stats.tree([
+    { id: "h-1", totals: { totalTokens: 300 } },
+    { id: "h-2", totals: { totalTokens: 60 } },
+    { id: "h-3", totals: { totalTokens: 22 } },
+    { id: "h-4", totals: { totalTokens: 8 } },
+  ], 1000);
+  assert.deepStrictEqual(heavyTree.visible.map((row) => row.id), ["h-1", "h-2", "h-3"], "only subagents over 1% get their own row");
+  assert.deepStrictEqual(heavyTree.rest.map((row) => row.id), ["h-4"], "the rest is the tail");
+  const flatTree = mod.__stats.tree(Array.from({ length: 8 }, (_, index) => ({ id: "f-" + index, totals: { totalTokens: 1000000 } })), 1000000000);
+  assert.strictEqual(flatTree.visible.length, 0, "when every subagent is 0.1% of the tree, none gets a row");
+  assert.strictEqual(flatTree.rest.length, 8, "all of them stay behind the expand control");
+  const manyTree = mod.__stats.tree(Array.from({ length: 7 }, (_, index) => ({ id: "m-" + index, totals: { totalTokens: 50 } })), 100);
+  assert.strictEqual(manyTree.visible.length, 5, "at most five sessions get their own row");
+  assert.strictEqual(manyTree.rest.length, 2);
 
   /* The amplified section: content x remaining steps, not step tokens. */
   const amplified = body.querySelector(".wsr-amplified");
