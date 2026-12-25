@@ -138,5 +138,64 @@ const modulePath = pathToFileURL(path.join(__dirname, "..", "index.js")).href;
   assert.strictEqual(missing.ok, false);
   assert.strictEqual(missing.error, "session not found");
 
+  /* ---------- session tree: subagents and teammates are their own logs -- */
+  {
+    const makeEvents = (id, title, total) => [
+      { type: "session", id, cwd: "C:\\work", createdAt: 1000 },
+      { type: "session/title", data: { title } },
+      {
+        type: "assistant/message",
+        data: {
+          usage: { inputTokens: total, cacheReadTokens: 0, outputTokens: 0, totalTokens: total },
+          message: { content: [{ type: "text", text: "ok" }] },
+        },
+      },
+    ];
+    const logs = {
+      "f-1": makeEvents("f-1", "main", 100),
+      "f-2": makeEvents("f-2", "child one", 60),
+      "f-3": makeEvents("f-3", "grandchild", 20),
+      "f-4": makeEvents("f-4", "side", 999),
+      "f-5": makeEvents("f-5", "unrelated", 888),
+    };
+    const headers = {
+      "f-1": { id: "f-1", cwd: "C:\\work", createdAt: 1000 },
+      "f-2": { id: "f-2", parentSession: "f-1", origin: "subagent" },
+      "f-3": { id: "f-3", parentSession: "f-2", origin: "subagent" },
+      "f-4": { id: "f-4", parentSession: "f-1", origin: "side" },
+      "f-5": { id: "f-5", parentSession: "other", origin: "subagent" },
+      "f-6": { id: "f-6", parentSession: "f-1", origin: "subagent" },
+    };
+    const opens = {};
+    const treeCtx = {
+      sessionPersistence: {
+        stat: async (id) => headers[id] === undefined || id === "f-6" ? undefined : {
+          header: headers[id],
+          sizeBytes: logs[id].length,
+          revision: "r1",
+        },
+        open: async (id) => {
+          opens[id] = (opens[id] || 0) + 1;
+          return { read: async () => ({ events: logs[id] }), close: async () => {} };
+        },
+        list: async () => Object.values(headers).map((header) => ({ header })),
+      },
+    };
+    const tree = await mod.sessionStatistics(treeCtx, "f-1");
+    assert.strictEqual(tree.ok, true, "the main statistics still succeed");
+    assert.deepStrictEqual(tree.stats.totals, { inputTokens: 100, cacheReadTokens: 0, outputTokens: 0, totalTokens: 100 }, "the main session's own totals are unchanged");
+    const family = tree.stats.family;
+    assert.strictEqual(family.sessions.length, 3, "main plus two subagent descendants; side, unrelated and missing children stay out");
+    assert.deepStrictEqual(family.sessions.map((row) => row.id), ["f-1", "f-2", "f-3"], "main first, descendants largest first");
+    assert.strictEqual(family.sessions[0].origin, "main");
+    assert.strictEqual(family.sessions[1].origin, "subagent");
+    assert.strictEqual(family.sessions[2].parentSession, "f-2", "the grandchild keeps its real parent");
+    assert.deepStrictEqual(family.totals, { inputTokens: 180, cacheReadTokens: 0, outputTokens: 0, totalTokens: 180 });
+    assert.strictEqual(family.steps, 3);
+    const snapshot = JSON.stringify(opens);
+    await mod.sessionStatistics(treeCtx, "f-1");
+    assert.strictEqual(JSON.stringify(opens), snapshot, "re-opening inside the cache window does not re-read any log");
+  }
+
   console.log("stats ok: estimator, aggregation, args/results split fields, shares, persistence seam, cache");
 })();

@@ -457,3 +457,14 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   两者合并后沿父链向上走，孙代理在跑也会让祖父保持蓝；子代理本身仍不进颜色表（它不是侧栏行）。
 - `selfcheck` 增加 `__states.of` 断言：祖父链、目录投影、摘要 running 兜底、子代理停止后回落到自己的 unread、子代理不进行表。
 - 未改：等待/审批状态仍只取会话自己的 `pendingInteraction`，不会因为子代理等待而把父会话标成等待。宿主的等待点由宿主画，如需一致可再加。
+
+## 0.38.4
+
+- 用量分析加「会话树」初版（先给数据看，不并入卡片和图表）：
+  - 宿主 `sessionStatistics` 拆出 `sessionStatsFor`（保留原 10 秒缓存与 header 补全），新增 `sessionFamily`。
+  - 子会话来源：`ctx.sessionPersistence.list()` 的 header，沿 `parentSession` 从主会话 BFS，只收 `origin === "subagent"` 的后代（teammate 也是 subagent 会话）；`side`/`rewind` 和挂到别处的会话排除。孙代理也会走到。
+  - `stats.family = { steps, totals, sessions: [{ id, title, origin, parentSession, steps, totals }] }`；主会话在最前，子会话按 totalTokens 降序。主会话的 `stats.totals`、`stats.steps` 和图表数据保持原样，旧客户端不渲染 family 块也不受影响。
+  - 坏掉/读不到的子孙会话直接跳过，不影响其余；每个会话复用 `statsCache` 的 10 秒窗口。
+  - 面板在五张卡片下面渲染 `.wsr-tree`：标题、全树合计（会话数 · tokens · 步数）、表头（会话/步数/合计/占比）、每行带「主会话」或「子代理」标签、标题（空则「未命名 + id 前 8 位」）、步数、tokens、占全树比例，底部一行说明上方卡片只统计主会话、尚未并入图表。
+  - 测试：`tests/stats.cjs` 新增 family 用例（主+子+孙、排除 side/无关/缺失、排序、合计、缓存不重复读）；`tests/selfcheck.cjs` 的统计 fixture 加 family 并断言会话树渲染。
+  - 宿主改了 index.js，要重启应用后才会返回 family；client.js 部分可以热更。

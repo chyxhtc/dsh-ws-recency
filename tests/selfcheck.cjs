@@ -653,6 +653,14 @@ function textOf(node) {
       session: { id: "A-fresh-1", title: "demo" },
       steps: 3,
       totals: { inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 500, totalTokens: 10500 },
+      family: {
+        steps: 5,
+        totals: { inputTokens: 2000, cacheReadTokens: 18000, outputTokens: 1000, totalTokens: 21000 },
+        sessions: [
+          { id: "A-fresh-1", title: "demo", origin: "main", parentSession: "", steps: 3, totals: { inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 500, totalTokens: 10500 } },
+          { id: "A-sub-1", title: "helper", origin: "subagent", parentSession: "A-fresh-1", steps: 2, totals: { inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 500, totalTokens: 10500 } },
+        ],
+      },
       estimate: {
         agent: { reasoning: 100, text: 200, user: 50, system: 10, total: 360, share: 0.36 },
         tools: [
@@ -716,6 +724,18 @@ function textOf(node) {
   assert.strictEqual(body.querySelectorAll(".wsr-stats-footnote").length, 1, "the口径 note appears once");
   assert.strictEqual(body.querySelectorAll(".wsr-stats-note").length, 1, "no second copy of the estimate disclaimer");
   assert.strictEqual(body.querySelectorAll(".wsr-amplified-if").length, 0, "the what-if saving line is gone");
+  /* The session tree sits under the cards while it is still a separate view:
+     one row per session, the main session first, the combined total above. */
+  const tree = body.querySelector(".wsr-tree");
+  assert.ok(tree !== null, "the session tree renders when subagent sessions exist");
+  const treeText = textOf(tree);
+  assert.ok(treeText.indexOf("Session tree") !== -1, "the tree is titled");
+  assert.ok(treeText.indexOf("2 sessions") !== -1, "the tree counts its sessions");
+  assert.ok(treeText.indexOf("helper") !== -1, "a subagent session is listed by its title");
+  assert.strictEqual(tree.querySelectorAll(".wsr-tree-row").length, 3, "header row + main + one subagent");
+  const treeTags = tree.querySelectorAll(".wsr-tree-tag");
+  assert.strictEqual(treeTags[0].textContent, "main", "the main session is tagged");
+  assert.strictEqual(treeTags[1].textContent, "subagent", "the descendant is tagged");
 
   /* The amplified section: content x remaining steps, not step tokens. */
   const amplified = body.querySelector(".wsr-amplified");
@@ -1663,4 +1683,3 @@ console.log("selfcheck ok: order A>C>B, fold >3d, controls, colors, pinned secti
   console.error(error);
   process.exit(1);
 });
-

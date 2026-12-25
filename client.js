@@ -378,6 +378,20 @@
           ".wsr-td-strong{font-weight:600}",
           ".wsr-td-dim{color:var(--dsw-alias-label-tertiary);opacity:.65}",
           ".wsr-stats-note{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.5}",
+          /* The session tree: one row per session in the family, before anything
+             is merged into the cards and the chart. */
+          ".wsr-tree{display:flex;flex-direction:column;gap:5px;padding:10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.04))}",
+          ".wsr-tree-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}",
+          ".wsr-tree-title{font-size:12px;font-weight:600}",
+          ".wsr-tree-total{font-size:11px;color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;text-align:right}",
+          ".wsr-tree-row{display:grid;grid-template-columns:minmax(0,1fr) 48px 76px 48px;align-items:center;gap:8px;font-size:12px;line-height:1.6}",
+          ".wsr-tree-row-head{color:var(--dsw-alias-label-tertiary);font-size:10px}",
+          ".wsr-tree-name{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden}",
+          ".wsr-tree-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+          ".wsr-tree-tag{flex:none;font-size:10px;line-height:1.5;padding:0 5px;border-radius:4px;background:var(--dsw-alias-bg-layer-3,rgba(255,255,255,.08));color:var(--dsw-alias-label-tertiary)}",
+          ".wsr-tree-steps,.wsr-tree-tokens,.wsr-tree-share{text-align:right;font-variant-numeric:tabular-nums}",
+          ".wsr-tree-share{color:var(--dsw-alias-label-tertiary)}",
+          ".wsr-tree-note{font-size:11px;color:var(--dsw-alias-label-tertiary);line-height:1.5}",
           /* Three views, one dialog: distribution, amplification, details. */
           ".wsr-stats-tabs{display:flex;gap:2px;border-bottom:.5px solid rgba(255,255,255,.08)}",
           ".wsr-stats-tab{border:none;background:0 0;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;padding:6px 10px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-.5px}",
@@ -557,6 +571,13 @@
           "stats.output": "\u8f93\u51fa",
           "stats.total": "\u5408\u8ba1",
           "stats.agent": "\u4e3b agent",
+          "stats.tree.title": "\u4f1a\u8bdd\u6811",
+          "stats.tree.total": "{n} \u4e2a\u4f1a\u8bdd \u00b7 {tokens} tokens \u00b7 {steps} \u6b65",
+          "stats.tree.session": "\u4f1a\u8bdd",
+          "stats.tree.main": "\u4e3b\u4f1a\u8bdd",
+          "stats.tree.subagent": "\u5b50\u4ee3\u7406",
+          "stats.tree.untitled": "\u672a\u547d\u540d",
+          "stats.tree.note": "\u4e0a\u65b9\u5361\u7247\u53ea\u7edf\u8ba1\u4e3b\u4f1a\u8bdd\uff1b\u8fd9\u91cc\u5217\u51fa\u4e3b\u4f1a\u8bdd\u548c\u5168\u90e8\u5b50\u4ee3\u7406/\u56e2\u961f\u6210\u5458\u7684 token\uff0c\u5c1a\u672a\u5e76\u5165\u5361\u7247\u548c\u56fe\u8868\u3002",
           "stats.col.source": "\u6765\u6e90",
           "stats.col.calls": "\u8c03\u7528",
           "stats.callsShort": "{n} 次",
@@ -816,6 +837,13 @@
           "stats.output": "output",
           "stats.total": "total",
           "stats.agent": "main agent",
+          "stats.tree.title": "Session tree",
+          "stats.tree.total": "{n} sessions \u00b7 {tokens} tokens \u00b7 {steps} steps",
+          "stats.tree.session": "session",
+          "stats.tree.main": "main",
+          "stats.tree.subagent": "subagent",
+          "stats.tree.untitled": "untitled",
+          "stats.tree.note": "The cards above count the main session only; this lists the main session plus every subagent/teammate session, not yet merged into the cards and the chart.",
           "stats.col.source": "source",
           "stats.col.calls": "calls",
           "stats.callsShort": "{n}x",
@@ -3102,6 +3130,51 @@
             grid.appendChild(card);
           }
           body.appendChild(grid);
+
+          /* The session tree, shown only when there are descendants to compare:
+             a subagent or teammate is its own session, and how large it is
+             relative to the main session is what decides how the family should
+             be presented. Nothing here is merged into the cards or chart yet. */
+          var family = stats.family;
+          if (family !== null && family !== undefined && Array.isArray(family.sessions) && family.sessions.length > 1) {
+            var familyTotals = family.totals !== null && family.totals !== undefined ? family.totals : {};
+            var familyTotal = Number(familyTotals.totalTokens) || 0;
+            var tree = statsDiv("wsr-tree");
+            var treeHead = statsDiv("wsr-tree-head");
+            treeHead.appendChild(statsDiv("wsr-tree-title", t("stats.tree.title")));
+            treeHead.appendChild(statsDiv("wsr-tree-total", t("stats.tree.total", {
+              n: family.sessions.length,
+              tokens: formatTokens(familyTotal),
+              steps: formatTokens(family.steps),
+            })));
+            tree.appendChild(treeHead);
+            var treeColumns = statsDiv("wsr-tree-row wsr-tree-row-head");
+            treeColumns.appendChild(statsDiv("wsr-tree-name", t("stats.tree.session")));
+            treeColumns.appendChild(statsDiv("wsr-tree-steps", t("stats.steps")));
+            treeColumns.appendChild(statsDiv("wsr-tree-tokens", t("stats.total")));
+            treeColumns.appendChild(statsDiv("wsr-tree-share", ""));
+            tree.appendChild(treeColumns);
+            for (var s = 0; s < family.sessions.length; s += 1) {
+              var treeRow = family.sessions[s];
+              if (treeRow === null || treeRow === undefined) continue;
+              var treeTotals = treeRow.totals !== null && treeRow.totals !== undefined ? treeRow.totals : {};
+              var treeTokens = Number(treeTotals.totalTokens) || 0;
+              var nameCell = statsDiv("wsr-tree-name");
+              nameCell.appendChild(statsDiv("wsr-tree-tag", treeRow.origin === "main" ? t("stats.tree.main") : t("stats.tree.subagent")));
+              var treeTitle = typeof treeRow.title === "string" ? treeRow.title.trim() : "";
+              var labelCell = statsDiv("wsr-tree-label", treeTitle !== "" ? treeTitle : t("stats.tree.untitled") + " " + String(treeRow.id || "").slice(0, 8));
+              labelCell.setAttribute("title", String(treeRow.id || ""));
+              nameCell.appendChild(labelCell);
+              var row = statsDiv("wsr-tree-row");
+              row.appendChild(nameCell);
+              row.appendChild(statsDiv("wsr-tree-steps", formatTokens(treeRow.steps)));
+              row.appendChild(statsDiv("wsr-tree-tokens", formatTokens(treeTokens)));
+              row.appendChild(statsDiv("wsr-tree-share", familyTotal > 0 ? formatShare(treeTokens / familyTotal) : "-"));
+              tree.appendChild(row);
+            }
+            tree.appendChild(statsDiv("wsr-tree-note", t("stats.tree.note")));
+            body.appendChild(tree);
+          }
 
           /* Three views instead of one long page: distribution, amplification,
              details. The summary cards stay above the tabs for every view. */

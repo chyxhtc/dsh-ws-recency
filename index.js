@@ -32,7 +32,7 @@ import { dirname, join } from "node:path";
 export const name = "ws-recency";
 
 /** Version marker reported by the health route. */
-export const HOST_VERSION = "0.38.3";
+export const HOST_VERSION = "0.38.4";
 
 /**
  * Exact routes the client half calls. Registered on the bare web server, so they
@@ -1329,8 +1329,14 @@ function titleFromMessages(messages, sessionId) {
   return sessionId;
 }
 
-/** Statistics for one session, cached briefly so re-opening the panel is cheap. */
-export async function sessionStatistics(ctx, sessionId) {  let stat;
+/**
+ * Aggregate one session log through the persistence seam.
+ *
+ * The main session and every descendant read through this, so the short cache
+ * and the header fill-ins behave the same for both.
+ */
+async function sessionStatsFor(ctx, sessionId) {
+  let stat;
   try {
     stat = await ctx.sessionPersistence.stat(sessionId);
   } catch {
@@ -1354,6 +1360,86 @@ export async function sessionStatistics(ctx, sessionId) {  let stat;
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/**
+ * The session tree behind one usage report.
+ *
+ * A subagent or a team teammate runs as its own session (origin "subagent",
+ * parentSession pointing at the session that spawned it), so its tokens sit in
+ * its own log and the parent log only records the spawn. Collect the main
+ * session and every subagent descendant, each with its own steps and totals, so
+ * the panel can show what the family adds up to before those numbers are folded
+ * into the cards and the chart. Side conversations are not subagent work and
+ * stay out.
+ */
+async function sessionFamily(ctx, sessionId, mainStats) {
+  const sessions = [{
+    id: sessionId,
+    title: mainStats.session.title || "",
+    origin: "main",
+    parentSession: "",
+    steps: mainStats.steps,
+    totals: { ...mainStats.totals },
+  }];
+  if (typeof ctx.sessionPersistence.list === "function") {
+    let snapshots = [];
+    try {
+      snapshots = await ctx.sessionPersistence.list();
+    } catch {
+      snapshots = [];
+    }
+    const childrenOf = new Map();
+    for (const snapshot of Array.isArray(snapshots) ? snapshots : []) {
+      const header = snapshot?.header;
+      if (header === null || header === undefined) continue;
+      if (typeof header.id !== "string" || typeof header.parentSession !== "string") continue;
+      if (header.parentSession === "" || header.origin !== "subagent") continue;
+      const siblings = childrenOf.get(header.parentSession);
+      if (siblings === undefined) childrenOf.set(header.parentSession, [header.id]);
+      else siblings.push(header.id);
+    }
+    const seen = new Set([sessionId]);
+    const queue = [sessionId];
+    while (queue.length > 0) {
+      const parent = queue.shift();
+      const children = childrenOf.get(parent);
+      if (children === undefined) continue;
+      for (const childId of children) {
+        if (seen.has(childId)) continue;
+        seen.add(childId);
+        queue.push(childId);
+        const child = await sessionStatsFor(ctx, childId);
+        /* A child whose log has gone or fails to decode must not hide the rest. */
+        if (!child.ok) continue;
+        sessions.push({
+          id: childId,
+          title: child.stats.session.title || "",
+          origin: "subagent",
+          parentSession: parent,
+          steps: child.stats.steps,
+          totals: { ...child.stats.totals },
+        });
+      }
+    }
+  }
+  const totals = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, totalTokens: 0 };
+  let steps = 0;
+  for (const session of sessions) {
+    steps += session.steps;
+    for (const key of Object.keys(totals)) totals[key] += Number(session.totals[key]) || 0;
+  }
+  const children = sessions.slice(1).sort((a, b) => (b.totals.totalTokens || 0) - (a.totals.totalTokens || 0));
+  return { steps, totals, sessions: [sessions[0], ...children] };
+}
+
+/** Statistics for one session, cached briefly so re-opening the panel is cheap. */
+export async function sessionStatistics(ctx, sessionId) {
+  const main = await sessionStatsFor(ctx, sessionId);
+  if (!main.ok) return { ok: false, error: main.error };
+  const stats = main.stats;
+  stats.family = await sessionFamily(ctx, sessionId, stats);
+  return { ok: true, stats };
 }
 
 /** Which workspaces list a session in the stored table (the registry view is filtered). */
