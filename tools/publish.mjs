@@ -58,7 +58,7 @@ if (status.trim() !== "") {
 }
 
 /* 1. The suites, every one of them. */
-const suites = ["selfcheck", "stats", "search", "move", "trash", "archive", "archive-page", "handoff"];
+const suites = ["selfcheck", "stats", "search", "move", "trash", "archive", "archive-page", "handoff", "instructions"];
 for (const suite of suites) {
   console.log(`\n--- tests/${suite}.cjs ---`);
   run("node", [`tests/${suite}.cjs`]);

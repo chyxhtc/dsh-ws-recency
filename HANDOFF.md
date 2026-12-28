@@ -1,10 +1,10 @@
-# dsh-ws-recency — 交接说明（截至 0.30.0）
+# dsh-ws-recency — 交接说明（截至 0.38.10）
 
 > 给下一个会话用的现状快照。先读这一页，再按需看代码。
 
 ## 一句话
 
-DSH 侧栏的会话管理插件：分组排序、历史折叠、三色标记、全局置顶（可点进会话）、删除到回收站、归档会话也在回收站面板里管理（两者都是卡片）、按来源拆分的 token 分析（参数/结果分段）、会话跨工作区移动、交接到新会话，以及跨会话的内容搜索（点结果跳到那句话所在的那一轮）。
+DSH 侧栏的会话管理插件：分组排序、历史折叠、三色标记、全局置顶（可点进会话）、删除到回收站、归档会话也在回收站面板里管理（两者都是卡片）、按来源拆分的 token 分析（参数/结果分段）、会话跨工作区移动、交接到新会话、跨会话的内容搜索（点结果跳到那句话所在的那一轮），以及可选的全局 AGENTS.md 编辑器（默认关闭）。
 
 ## 仓库与发布
 
@@ -12,7 +12,7 @@ DSH 侧栏的会话管理插件：分组排序、历史折叠、三色标记、�
 |---|---|
 | 本地目录 | `C:\Users\Konka\Hypers Work\workspace\dsh-ws-recency` |
 | GitHub | https://github.com/chyxhtc/dsh-ws-recency |
-| npm | `dsh-ws-recency`，已发布 `0.38.9`（0.38.4–0.38.8 是未发布的内部迭代；0.38.1–0.38.3 已发布） |
+| npm | `dsh-ws-recency`，已发布 `0.38.9`；本地 `0.38.10` 已实现、未发布（0.38.4–0.38.8 是未发布的内部迭代；0.38.1–0.38.3 已发布） |
 | 最新已发布 tag / Release | `v0.38.9`（Release 带 tgz 附件，126543 字节）；此前 `v0.38.3`、`v0.38.0`、`v0.37.11`、`v0.37.10`、`v0.37.4` 等 |
 | GitHub 凭据 | `git push` 走 HTTPS + Windows 凭据管理器（本次 0.37.10 实测可用；SSH 配置仍在但不必用）；Release/附件由 `tools/release.mjs` 用同一份 PAT 建，`git credential fill`（`protocol=https`/`host=github.com`/`username=chyxhtc`）能取到。**别再每次要 token** |
 | 市场收录 | 已合并（awesome-dsh-plugin PR #10791）；条目更新 PR #11532 已合并（11-04 nightly 目录已显示 0.24.1） |
@@ -35,6 +35,7 @@ DSH 侧栏的会话管理插件：分组排序、历史折叠、三色标记、�
 12. **补登记游离会话 / 刷新机制**：`session-adopt` 扫回「cwd 属于某工作区却不在任何分组」的会话；恢复/扫描/移动后宿主发 `api-session/added`，另有「刷新界面」按钮。
 13. **设置（设置 → 通用）**：折叠天数、是否让选中/运行中/等待中豁免折叠、颜色标记总开关、全局置顶区开关、工具参数是否计入主 agent。偏好存 `dsh.ws-recency.prefs.v1`。
 14. **会话内容搜索（0.26.0）**：侧栏放大镜 → `main` 页 `ws-recency-search`。宿主 `POST /ws-recency/search` 扫全部会话日志，只取 user/assistant 的 `text` 块（思维链、工具参数、工具结果都不算）；多词 AND、大小写不敏感、纯字面匹配。命中返回 sessionId/标题/工作区/轮次/角色/片段。每个会话一份正文缓存 `~/.hypers-work/.wsr/search/<id>.json`，key 是 `sizeBytes:revision`；单请求有时间预算（6s）与新解码上限（8 个会话），没扫完返回 `pending`，面板自动续请求补齐。点结果：`openSession` → 滚到 `[data-chat-turn="<turn>"]` → 蓝框闪 2.6 秒；历史是懒加载的，所以会往上翻最多 24 步（8 秒上限）。
+15. **全局 AGENTS.md（0.38.10，默认关闭）**：插件功能里手动打开后，「设置 → 通用」出现编辑入口；编辑 `$DSH_HOME/AGENTS.md`（当前 DSH 实际加载的全局文件），保存走 `/ws-recency/instructions`。读回带 `version`（文件内容 SHA-256）、`content`（LF）、历史元数据；保存必须带 `baseVersion`，不一致返回 409 与最新快照、保留草稿，下次保存可覆盖。写前把旧内容备份到 `$DSH_HOME/.wsr/instructions-history/`（最多 20 版），temp+rename 原子替换；保留 BOM 与原换行风格；>64 KiB 提示，>1 MiB 拒绝（DSH 对更大文件整份忽略）。模板/预览/导入导出未移植。
 
 ## 宿主路由（都在 `index.js`）
 
@@ -48,6 +49,7 @@ DSH 侧栏的会话管理插件：分组排序、历史折叠、三色标记、�
 | `POST /ws-recency/handoff` | `{action:"tail", sessionId}` 取最新 assistant 文本，另返回 `textSeq`（该文本的日志序号）、`lastSeq`（最新事件序号）、`turn`（文本所属轮次）、`turnOpen`（该轮是否仍在跑）；`{action:"save", sessionId, text}` 存 markdown |
 | `POST /ws-recency/trash` | `{action:"list"\|"restore"\|"purge", name}`；`{action:"archived"}`；`{action:"unarchive"\|"delete"\|"forget", sessionId}` |
 | `POST /ws-recency/search` | `{query, refresh?}` → `{hits:[{sessionId,title,workspace,cwd,turn,seq,at,role,snippet,lead,tail}], scanned,total,pending,decoded,took}`；依赖 `sessionPersistence` + `workspaceRegistry` |
+| `POST /ws-recency/instructions` | `{action:"read"}` → `{path,exists,content,version,sizeBytes,history}`；`{action:"save",content,baseVersion}` → 200/409/413/400；`{action:"history",name}` → 旧版本正文 |
 
 全部只接受 POST + 回环 origin。
 
@@ -116,7 +118,7 @@ chips（轮次 / 步骤 / token / 体积 / 时间）
 ## 代码结构
 - `index.js`（宿主半，~68KB）：路由、回收站、归档集合的列表/取消归档/彻底删除、移动、统计聚合与放大归因、交接 tail/save、`announceSession`、`projectKey`、`rawWorkspaceMembership`、`cachedCheckpoint`。
 - `client.js`（客户端半，~200KB）：DOM pass（排序/折叠/标记/置顶）、菜单项、统计面板（含放大排行与上下文曲线）、移动面板、回收站页面（卡片）、设置行、交接（状态 observable + 官方 prompt 发送 + 轮询 + 问询卡）、`t()` 本地字典回退。
-- `tests/selfcheck.cjs`（客户端 DOM：排序/折叠/标记/置顶/统计与放大面板/交接卡/交接块切分/官方发送与降级/搜索页与跳转）、`tests/archive-page.cjs`（回收站页面渲染 + 动作）、`tests/handoff.cjs`（宿主 tail/save/守卫）、`tests/stats.cjs`（聚合 + 放大归因 + 压缩截断 + 持久层）、`tests/search.cjs`（正文提取 + 多词匹配 + 片段 + 轮次/工作区 + 缓存失效 + 路由守卫）、`tests/move.cjs`、`tests/trash.cjs`、`tests/archive.cjs`（宿主）。
+- `tests/selfcheck.cjs`（客户端 DOM：排序/折叠/标记/置顶/统计与放大面板/交接卡/交接块切分/官方发送与降级/搜索页与跳转/全局 AGENTS.md 编辑器）、`tests/archive-page.cjs`（回收站页面渲染 + 动作）、`tests/handoff.cjs`（宿主 tail/save/守卫）、`tests/stats.cjs`（聚合 + 放大归因 + 压缩截断 + 持久层）、`tests/search.cjs`（正文提取 + 多词匹配 + 片段 + 轮次/工作区 + 缓存失效 + 路由守卫）、`tests/move.cjs`、`tests/trash.cjs`、`tests/archive.cjs`、`tests/instructions.cjs`（全局 AGENTS.md 的版本/历史/BOM/大小/路由守卫，宿主）。
 - `README.md`（用户文档）、`PUBLISHING.md`（发布流程）、`awesome-entry.yml`（市场条目模板）。
 
 ## 踩过的坑（重要，别重犯）
@@ -155,12 +157,13 @@ node tests/trash.cjs
 node tests/archive.cjs
 node tests/archive-page.cjs
 node tests/handoff.cjs
+node tests/instructions.cjs
 ```
 
 发布步骤（网络常抖，需重试）：
 
 1. 改 `package.json` 版本（`HOST_VERSION` 跟着改）+ README 里的 release 链接；
-2. 七个测试全过；
+2. 九个测试全过；
 3. `git add -A && git commit && git tag -f vX.Y.Z && git push origin main && git push origin vX.Y.Z`（失败的推送重试几轮；`GIT_TERMINAL_PROMPT=0` 可避免卡住）；
 4. `npm publish --access public`（npm 需要代理配置 `proxy/https-proxy=http://127.0.0.1:7897`，已在 `~/.npmrc`）；
    - npm 11 是异步发布，PUT 返回 `202`；立刻 `npm view` 可能还是旧版本，等 1–3 分钟；
@@ -514,3 +517,12 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   - 核对过、确认不涉及的 0.4 变化：本插件用到的 client slots（`sidebar.*`、`conversation.chat.*`、`settings.general.item`、`plugins.detail.section`、`shell.overlay`）与 DOM 钩子（`data-row-key`、`_groupSection`、`sessionOverflowButton`、`data-chat-turn`、`data-conversation-*` 等）在 0.4.0-rc.1 里都还在；标准 props（`useWorkspaces`、`useSessions`）未变；`WorkspaceView.path` 仍在。
   - 测试：`move` 增加 environments 形状、detach-before-attach 与 session-stop 载荷断言；`search` 增加 0.4 环境目录下的工作区过滤断言；8 套测试全过。
   - 风险：本机仍在 DSH 0.3.0-rc.4，0.4 侧只做到按 0.4.0-rc.1 包与指南静态核对，没有真实 0.4 运行验证；0.4.0-rc.1 之后尚未发布的 0.4.x 变体也未逐一核对，新区间已经把它们一并放行。
+
+## 0.38.10
+
+- 新增可选的全局 AGENTS.md 编辑器，默认关闭（插件功能 → dsh-ws-recency → 插件功能 → 全局 AGENTS.md；开启后出现在「设置 → 通用」）：
+  - 为什么编辑 `$DSH_HOME/AGENTS.md`：旧 `@huanghai-lab/dsh-custom-instructions` 写的是 `profiles/desktop/AGENTS.md`，但当前 DSH 的 `@deepseek-ai/dsh-agent-instructions` 只读 `$DSH_HOME/AGENTS.md`（其次 `$DSH_AGENTS_HOME` 或 `~/.agents/AGENTS.md`），profile 根目录那份并没有被加载。新功能按加载器选文件，并在界面显示真实路径。旧文件仍在原位，需要旧内容时手动复制即可；功能不会自动覆盖或迁移它。
+  - Host：`/ws-recency/instructions`，`read` / `save` / `history` 三个动作；保存必须带 `baseVersion`（内容 SHA-256），不一致返回 409 + 最新快照（草稿由客户端保留，下一次保存用新版本覆盖）；写前把旧内容备份到 `.wsr/instructions-history/`（最多 20 版），temp+rename（带重试）原子替换；保留 BOM 与原换行风格；读回给编辑器统一 LF；超过 64 KiB 提示，超过 1 MiB 拒绝保存。文件为符号链接时写到目标，不替换链接。
+  - Client：功能开关 `instructions` 默认 false；`withFeature` 包住设置行；纯 DOM 弹窗（加载/保存/重新读取/历史版本/字节数/警告/冲突提示）；未保存修改在关闭与重新读取前用页面内 `askConfirm` 确认，Ctrl/Cmd+S 保存，Escape 关闭；保存后下一次模型请求生效，无需重启。
+  - 测试：新增 `tests/instructions.cjs`（真实文件读写、版本冲突、历史、BOM/CRLF、1 MiB 上限、路由 405/403/409/413/400、>16 KiB 请求体）；`selfcheck` 的插件功能行数 7→8，断言默认关闭、开启后设置行、弹窗加载/保存/版本携带/冲突保留草稿。`tools/publish.mjs` 的 suite 列表加入 `instructions`，共 9 套。
+  - 未移植：模板、Markdown 预览、导入导出、历史恢复按钮（历史目前以载入编辑器再保存的方式进行）、项目指令只读概览。

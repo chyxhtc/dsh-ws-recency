@@ -293,6 +293,7 @@ let TrashPage = null;
 let SearchIcon = null;
 let SearchPage = null;
 let FeaturesPage = null;
+let InstructionsRow = null;
 const service = {
   opened: [],
   unpinned: [],
@@ -349,6 +350,7 @@ const ctx = {
       if (spec2.id === "ws-recency-handoff" && spec2.name === "conversation.chat.assistant-actions") HandoffAction = component;
       if (spec2.id === "ws-recency-handoff-card") HandoffCard = component;
       if (spec2.name === "plugins.detail.section" && spec2.id === "ws-recency-features") FeaturesPage = component;
+      if (spec2.name === "settings.general.item" && spec2.id === "ws-recency-instructions") InstructionsRow = component;
       if (spec2.name === "main" && spec2.key === "ws-recency-trash") TrashPage = component;
       if (spec2.name === "main" && spec2.key === "ws-recency-search") SearchPage = component;
       return () => {
@@ -1565,7 +1567,7 @@ assert.ok(toasts.some((node) => String(node.textContent).indexOf("collapsed") !=
      pass is what clears the pill here. */
   flush();
   assert.strictEqual(composerSeat.querySelector("[data-wsr-composer-analysis]"), null, "the pill goes away with the conversation");
-})().then(() => {
+})().then(async () => {
     /* ---------- search result grouping ---------------------------------- */
   {
     const hits = [
@@ -1684,11 +1686,11 @@ assert.ok(toasts.some((node) => String(node.textContent).indexOf("collapsed") !=
         return;
       }
       const props = node.props || {};
-      const known = ["sidebar", "followUp", "search", "trash", "stats", "handoff", "move"];
+      const known = ["sidebar", "followUp", "search", "trash", "stats", "handoff", "move", "instructions"];
       if (typeof props.id === "string" && known.indexOf(props.id) !== -1) rowElements.push(node);
       for (const child of node.children || []) walk(child);
     })(page);
-    assert.strictEqual(rowElements.length, 7, "every feature has a row");
+    assert.strictEqual(rowElements.length, 8, "every feature has a row");
 
     /* Opening one row renders a control that toggles exactly that feature. */
     const searchElement = rowElements.find((node) => node.props.id === "search");
@@ -1743,6 +1745,84 @@ assert.ok(toasts.some((node) => String(node.textContent).indexOf("collapsed") !=
     const searchRowAfter = rowElementsAfter[0].type(rowElementsAfter[0].props);
     assert.ok(textOf(searchRowAfter).indexOf("after a restart") !== -1, "the page says the change needs a restart");
     prefs.features = {};
+  }
+
+  /* ---------- optional global AGENTS.md editor ------------------------- */
+  {
+    assert.ok(InstructionsRow !== null, "the global AGENTS.md settings row is registered");
+    prefs.features = {};
+    render();
+    assert.strictEqual(mount(InstructionsRow, {}), null, "the AGENTS.md editor is off by default");
+    prefs.features = { instructions: true };
+    render();
+    const enabledRow = mount(InstructionsRow, {});
+    assert.ok(enabledRow !== null, "enabling the feature shows the AGENTS.md settings row");
+    const editButtons = [];
+    (function walkEdit(node) {
+      if (node === null || node === undefined || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (const item of node) walkEdit(item);
+        return;
+      }
+      if (node.props !== undefined && node.props !== null && node.props["data-wsr-instructions-open"] === "true") editButtons.push(node);
+      for (const child of node.children || []) walkEdit(child);
+    })(enabledRow);
+    assert.strictEqual(editButtons.length, 1, "the row has one Edit button");
+
+    global.fetch.answer = {
+      ok: true,
+      path: "C:\\Users\\x\\.hypers-work\\AGENTS.md",
+      exists: true,
+      content: "# Global\n",
+      version: "v1",
+      sizeBytes: 9,
+      warnBytes: 65536,
+      maxBytes: 1048576,
+      history: [{ name: "1700000000000-abcdef12.md", at: 1700000000000, sizeBytes: 5 }],
+    };
+    mod.__instructions.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const modal = overlayRoot.querySelector("[data-wsr-instructions-modal]");
+    assert.ok(modal !== null, "the AGENTS.md editor opens");
+    const editor = modal.querySelector("[data-wsr-instructions-editor]");
+    assert.ok(editor !== null, "the editor textarea exists");
+    assert.strictEqual(editor.value, "# Global\n", "the editor shows the loaded file");
+    assert.strictEqual(modal.querySelector("[data-wsr-instructions-path]").textContent, "C:\\Users\\x\\.hypers-work\\AGENTS.md", "the real global path is shown");
+    assert.strictEqual(modal.querySelector("[data-wsr-instructions-history]").children.length, 2, "history lists the placeholder and the saved version");
+    assert.strictEqual(JSON.parse(global.fetch.calls[global.fetch.calls.length - 1].options.body).action, "read");
+
+    editor.value = "# Updated\n";
+    editor.handlers.input[0]();
+    assert.ok(String(modal.querySelector("[data-wsr-instructions-status]").textContent).indexOf("Unsaved") !== -1, "typing marks the editor dirty");
+    global.fetch.answer = { ok: true, version: "v2", sizeBytes: 10, history: [] };
+    modal.querySelector("[data-wsr-instructions-save]").click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const saveCall = JSON.parse(global.fetch.calls[global.fetch.calls.length - 1].options.body);
+    assert.strictEqual(saveCall.action, "save");
+    assert.strictEqual(saveCall.baseVersion, "v1", "the save carries the version the editor read");
+    assert.strictEqual(saveCall.content, "# Updated\n");
+    assert.ok(String(modal.querySelector("[data-wsr-instructions-status]").textContent).indexOf("Saved") !== -1, "a successful save is reported");
+    assert.strictEqual(mod.__instructions.state().baseVersion, "v2", "the saved version becomes the new base");
+
+    global.fetch.answer = {
+      ok: false,
+      code: "conflict",
+      error: "AGENTS.md changed on disk",
+      current: { version: "v3", content: "# External\n", path: "C:\\Users\\x\\.hypers-work\\AGENTS.md" },
+      history: [],
+    };
+    editor.value = "# Draft\n";
+    editor.handlers.input[0]();
+    modal.querySelector("[data-wsr-instructions-save]").click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.strictEqual(editor.value, "# Draft\n", "a conflict keeps the draft");
+    assert.strictEqual(mod.__instructions.state().baseVersion, "v3", "the conflict adopts the latest version for a retry");
+    assert.ok(String(modal.querySelector("[data-wsr-instructions-status]").textContent).indexOf("changed on disk") !== -1, "a conflict is reported");
+
+    mod.__instructions.close();
+    assert.strictEqual(overlayRoot.querySelector("[data-wsr-instructions-modal]"), null, "the editor closes");
+    prefs.features = {};
+    render();
   }
 console.log("selfcheck ok: order A>C>B, fold >3d, controls, colors, pinned section, stats panel, search jump");
 }).catch((error) => {

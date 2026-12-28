@@ -84,7 +84,7 @@
          * another plugin for search, or for statistics, should be able to turn that
          * part off here instead of living with two answers for one question.
          */
-        var FEATURE_IDS = ["sidebar", "followUp", "search", "trash", "stats", "handoff", "move"];
+        var FEATURE_IDS = ["sidebar", "followUp", "search", "trash", "stats", "handoff", "move", "instructions"];
         var FEATURE_DEFAULTS = {
           sidebar: true,
           followUp: true,
@@ -93,6 +93,7 @@
           stats: true,
           handoff: true,
           move: true,
+          instructions: false,
         };
 
         /**
@@ -222,6 +223,19 @@
           ".wsr-modal-close:hover{color:var(--dsw-alias-label-primary,#e8e8e8)}",
           ".wsr-modal-tools{display:flex;align-items:center;gap:8px;flex:none}",
           ".wsr-modal-body{padding:14px;overflow:auto;display:flex;flex-direction:column;gap:12px;font-size:12px}",
+          ".wsr-modal.wsr-instructions-modal{width:min(920px,94vw);height:min(82vh,760px)}",
+          ".wsr-instructions-body{overflow:hidden;flex:1 1 auto;min-height:0}",
+          ".wsr-instructions-path{font-size:11px;color:var(--dsw-alias-label-tertiary);word-break:break-all;line-height:1.4;flex:none}",
+          ".wsr-instructions-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none}",
+          ".wsr-instructions-history{max-width:300px;height:28px;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:6px;background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);font:inherit;font-size:12px;padding:0 6px}",
+          ".wsr-instructions-save{margin-left:auto}",
+          ".wsr-instructions-editor{flex:1 1 auto;min-height:200px;width:100%;box-sizing:border-box;resize:none;border:.5px solid var(--dsw-alias-border-l2,rgba(255,255,255,.16));border-radius:8px;background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.04));color:var(--dsw-alias-label-primary,#e6e6e6);font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,\"Courier New\",monospace;padding:10px;outline:none}",
+          ".wsr-instructions-editor:focus{border-color:var(--dsw-alias-brand-primary,#4f7cff)}",
+          ".wsr-instructions-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none}",
+          ".wsr-instructions-status{font-size:11px;color:var(--dsw-alias-label-tertiary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+          ".wsr-instructions-status.wsr-instr-ok{color:var(--dsw-alias-label-secondary,#cfd3d8)}",
+          ".wsr-instructions-status.wsr-instr-error{color:#e0765b}",
+          ".wsr-instructions-warning{font-size:11px;color:#d99a2b;min-height:0}",
           ".wsr-stats-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}",
           ".wsr-stats-card-primary{box-shadow:inset 0 0 0 1px rgba(79,124,255,.45)}",
           ".wsr-stats-card-primary .wsr-stats-value{color:#7aa2ff}",
@@ -675,6 +689,33 @@
           "features.handoff.desc": "每轮回复下方的交接按钮，把要点写成文档带到新会话。",
           "features.move.title": "移动到工作区",
           "features.move.desc": "把会话改登记到另一个工作区（会重写日志 header，需重启后操作）。",
+          "features.instructions.title": "全局 AGENTS.md",
+          "features.instructions.desc": "在设置里编辑 DSH 加载的全局指令文件（与 Codex 的全局 AGENTS.md 类似）；默认关闭。",
+          "instructions.settingsTitle": "全局 AGENTS.md",
+          "instructions.settingsDesc": "管理 DSH 实际加载的全局指令文件；保存后在下一次模型请求生效。",
+          "instructions.open": "编辑",
+          "instructions.title": "全局 AGENTS.md",
+          "instructions.loading": "读取中…",
+          "instructions.loadingHistory": "读取历史版本…",
+          "instructions.loaded": "已读取",
+          "instructions.missing": "文件尚不存在，保存后会创建。",
+          "instructions.unsaved": "有未保存的修改",
+          "instructions.saving": "保存中…",
+          "instructions.saved": "已保存",
+          "instructions.save": "保存",
+          "instructions.saveFailed": "保存失败：",
+          "instructions.loadFailed": "读取失败：",
+          "instructions.reload": "重新读取",
+          "instructions.discard": "有未保存的修改，确定放弃吗？",
+          "instructions.conflict": "磁盘上的文件已被其他程序修改。你的草稿还在；再点一次保存会覆盖磁盘上的新内容，或点「重新读取」放弃草稿。",
+          "instructions.history": "历史版本…",
+          "instructions.historyLoaded": "已载入历史版本；保存后会覆盖当前文件。",
+          "instructions.historyFailed": "历史版本读取失败。",
+          "instructions.count": "{n} {unit}",
+          "instructions.bytes": "字节",
+          "instructions.warn": "超过 64 KiB，DSH 可能会截断或忽略超出部分。",
+          "instructions.overMax": "超过 1 MiB，无法保存；DSH 会忽略超过 1 MiB 的文件。",
+          "instructions.placeholder": "在这里写全局指令，例如语言、输出风格或环境约束。",
           "search.title": "搜索会话内容",
           "search.placeholder": "输入关键词后回车；多个词用空格分隔。也可以只选日期看那天的会话",
           "search.run": "搜索",
@@ -949,6 +990,33 @@
           "features.handoff.desc": "The action under each reply that carries the gist into a fresh session.",
           "features.move.title": "Move to workspace",
           "features.move.desc": "Re-register a session under another workspace (rewrites the log header; restart first).",
+          "features.instructions.title": "Global AGENTS.md",
+          "features.instructions.desc": "Edit the global instruction file DSH loads (like Codex's global AGENTS.md) from Settings; off by default.",
+          "instructions.settingsTitle": "Global AGENTS.md",
+          "instructions.settingsDesc": "Manage the global instruction file DSH actually loads; saving applies to the next model request.",
+          "instructions.open": "Edit",
+          "instructions.title": "Global AGENTS.md",
+          "instructions.loading": "Loading\u2026",
+          "instructions.loadingHistory": "Loading history\u2026",
+          "instructions.loaded": "Loaded",
+          "instructions.missing": "The file does not exist yet; saving will create it.",
+          "instructions.unsaved": "Unsaved changes",
+          "instructions.saving": "Saving\u2026",
+          "instructions.saved": "Saved",
+          "instructions.save": "Save",
+          "instructions.saveFailed": "Save failed: ",
+          "instructions.loadFailed": "Load failed: ",
+          "instructions.reload": "Reload",
+          "instructions.discard": "Discard unsaved changes?",
+          "instructions.conflict": "The file changed on disk. Your draft is kept; save again to overwrite it, or reload to discard your draft.",
+          "instructions.history": "History\u2026",
+          "instructions.historyLoaded": "History version loaded; saving will overwrite the current file.",
+          "instructions.historyFailed": "Could not read that history version.",
+          "instructions.count": "{n} {unit}",
+          "instructions.bytes": "bytes",
+          "instructions.warn": "Over 64 KiB; DSH may truncate or ignore the excess.",
+          "instructions.overMax": "Over 1 MiB, so it cannot be saved; DSH ignores files over 1 MiB.",
+          "instructions.placeholder": "Write global instructions here, such as language, output style, or environment constraints.",
           "search.title": "Search session content",
           "search.placeholder": "Type a word and press Enter; or pick a day to list that day's sessions",
           "search.run": "Search",
@@ -3656,6 +3724,7 @@
           if (typeof document === "undefined") return;
           var stack = options !== undefined && options !== null && Array.isArray(options.stack) ? options.stack.slice() : [];
           closeStatsPanel();
+          closeInstructionsPanel();
           statsStack = stack;
           var backdrop = statsDiv("wsr-modal-backdrop");
           var panel = statsDiv("wsr-modal");
@@ -3690,6 +3759,7 @@
         function openMovePanel(sessionId) {
           if (typeof document === "undefined") return;
           closeStatsPanel();
+          closeInstructionsPanel();
           var backdrop = statsDiv("wsr-modal-backdrop");
           var panel = statsDiv("wsr-modal");
           backdrop.appendChild(panel);
@@ -3779,6 +3849,431 @@
           document.body.appendChild(backdrop);
           statsModal = backdrop;
           document.addEventListener("keydown", onStatsKey);
+        }
+
+        /* ------------------------ global AGENTS.md ------------------------- */
+
+        var INSTRUCTIONS_WARN_BYTES = 64 * 1024;
+        var INSTRUCTIONS_MAX_BYTES = 1024 * 1024;
+        var instructionsModal = null;
+        var instructionsEditor = null;
+        var instructionsHistory = null;
+        var instructionsStatus = null;
+        var instructionsCount = null;
+        var instructionsWarning = null;
+        var instructionsPath = null;
+        var instructionsSave = null;
+        var instructionsReload = null;
+        var instructionsState = null;
+        var instructionsRequestId = 0;
+
+        function instructionByteLength(text) {
+          var value = String(text);
+          if (typeof TextEncoder !== "undefined") {
+            try { return new TextEncoder().encode(value).length; } catch (error) { /* fall back to characters */ }
+          }
+          return value.length;
+        }
+
+        function instructionFormatTime(ms) {
+          var date = new Date(Number(ms));
+          if (isNaN(date.getTime())) return "";
+          try { return date.toLocaleString(); } catch (error) { return date.toISOString(); }
+        }
+
+        function instructionFormatBytes(value) {
+          var n = Number(value);
+          if (!Number.isFinite(n)) return "";
+          if (n < 1024) return String(n) + " B";
+          if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KiB";
+          return (n / (1024 * 1024)).toFixed(2) + " MiB";
+        }
+
+        function instructionFetch(action, fields) {
+          var payload = { action: action };
+          if (fields !== undefined && fields !== null) {
+            for (var key in fields) {
+              if (Object.prototype.hasOwnProperty.call(fields, key)) payload[key] = fields[key];
+            }
+          }
+          return fetch("/ws-recency/instructions", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          }).then(function (response) {
+            return response.text().then(function (text) {
+              var json = null;
+              try { json = JSON.parse(text); } catch (error) { json = null; }
+              return { status: response.status, json: json, text: text };
+            });
+          });
+        }
+
+        function instructionSetStatus(text, tone) {
+          if (instructionsStatus === null) return;
+          instructionsStatus.textContent = text;
+          instructionsStatus.className = "wsr-instructions-status" + (tone ? " wsr-instr-" + tone : "");
+        }
+
+        function instructionSetControls() {
+          var state = instructionsState;
+          var loading = state === null || state.loading;
+          var saving = state !== null && state.saving;
+          var failed = state !== null && state.failed;
+          if (instructionsSave !== null) instructionsSave.disabled = loading || saving || failed;
+          if (instructionsReload !== null) instructionsReload.disabled = loading || saving;
+          if (instructionsHistory !== null) instructionsHistory.disabled = loading || saving || failed;
+          if (instructionsEditor !== null) instructionsEditor.disabled = loading || failed;
+        }
+
+        function instructionUpdateMeta() {
+          if (instructionsCount === null) return;
+          var state = instructionsState;
+          var text = instructionsEditor !== null ? String(instructionsEditor.value || "") : "";
+          var bytes = instructionByteLength(text);
+          instructionsCount.textContent = t("instructions.count", { n: String(bytes), unit: t("instructions.bytes") });
+          if (instructionsWarning !== null) {
+            var warnBytes = state !== null && typeof state.warnBytes === "number" ? state.warnBytes : INSTRUCTIONS_WARN_BYTES;
+            var maxBytes = state !== null && typeof state.maxBytes === "number" ? state.maxBytes : INSTRUCTIONS_MAX_BYTES;
+            instructionsWarning.textContent = bytes > maxBytes
+              ? t("instructions.overMax")
+              : (bytes > warnBytes ? t("instructions.warn") : "");
+          }
+        }
+
+        function instructionFillHistory(entries) {
+          if (instructionsHistory === null) return;
+          while (instructionsHistory.firstChild !== null && instructionsHistory.firstChild !== undefined) {
+            instructionsHistory.removeChild(instructionsHistory.firstChild);
+          }
+          var placeholder = document.createElement("option");
+          placeholder.value = "";
+          placeholder.textContent = t("instructions.history");
+          instructionsHistory.appendChild(placeholder);
+          var list = Array.isArray(entries) ? entries : [];
+          for (var i = 0; i < list.length; i += 1) {
+            var entry = list[i];
+            if (entry === null || entry === undefined || typeof entry.name !== "string") continue;
+            var option = document.createElement("option");
+            option.value = entry.name;
+            option.textContent = instructionFormatTime(entry.at) + " \u00b7 " + instructionFormatBytes(entry.sizeBytes);
+            instructionsHistory.appendChild(option);
+          }
+          instructionsHistory.value = "";
+        }
+
+        function closeInstructionsPanel() {
+          instructionsRequestId += 1;
+          if (instructionsModal !== null) {
+            if (typeof instructionsModal.remove === "function") instructionsModal.remove();
+            instructionsModal = null;
+          }
+          if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+            document.removeEventListener("keydown", onInstructionsKey);
+          }
+          instructionsEditor = null;
+          instructionsHistory = null;
+          instructionsStatus = null;
+          instructionsCount = null;
+          instructionsWarning = null;
+          instructionsPath = null;
+          instructionsSave = null;
+          instructionsReload = null;
+          instructionsState = null;
+        }
+
+        function requestCloseInstructions() {
+          var state = instructionsState;
+          if (state !== null && state.dirty) {
+            askConfirm(t("instructions.discard"), function () { closeInstructionsPanel(); });
+            return;
+          }
+          closeInstructionsPanel();
+        }
+
+        function onInstructionsKey(event) {
+          if (event === undefined || event === null) return;
+          if (confirmBackdrop !== null) return;
+          if (event.key === "Escape") {
+            if (typeof event.preventDefault === "function") event.preventDefault();
+            requestCloseInstructions();
+            return;
+          }
+          if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === "s") {
+            if (typeof event.preventDefault === "function") event.preventDefault();
+            saveInstructions();
+          }
+        }
+
+        function instructionApplyRead(json) {
+          var state = instructionsState;
+          if (state === null) return;
+          state.loading = false;
+          state.saving = false;
+          state.failed = false;
+          state.conflict = false;
+          state.baseVersion = typeof json.version === "string" ? json.version : "";
+          state.baseline = typeof json.content === "string" ? json.content : "";
+          state.path = typeof json.path === "string" ? json.path : "";
+          state.warnBytes = typeof json.warnBytes === "number" ? json.warnBytes : INSTRUCTIONS_WARN_BYTES;
+          state.maxBytes = typeof json.maxBytes === "number" ? json.maxBytes : INSTRUCTIONS_MAX_BYTES;
+          if (instructionsEditor !== null) instructionsEditor.value = state.baseline;
+          if (instructionsPath !== null) instructionsPath.textContent = state.path;
+          instructionFillHistory(json.history);
+          state.dirty = false;
+          instructionSetControls();
+          instructionUpdateMeta();
+          if (json.exists === false) instructionSetStatus(t("instructions.missing"), "");
+          else instructionSetStatus(t("instructions.loaded"), "ok");
+          if (instructionsEditor !== null && typeof instructionsEditor.focus === "function") {
+            try { instructionsEditor.focus(); } catch (error) { /* focus is optional */ }
+          }
+        }
+
+        function loadInstructions() {
+          var state = instructionsState;
+          if (state === null) return;
+          var requestId = ++instructionsRequestId;
+          state.loading = true;
+          state.failed = false;
+          instructionSetControls();
+          instructionSetStatus(t("instructions.loading"), "");
+          instructionFetch("read").then(function (result) {
+            if (requestId !== instructionsRequestId || instructionsState !== state) return;
+            var json = result.json;
+            if (json === null || json.ok !== true) {
+              state.loading = false;
+              state.failed = true;
+              instructionSetControls();
+              instructionSetStatus(t("instructions.loadFailed") + (json !== null && json.error ? json.error : String(result.text || result.status || "")), "error");
+              return;
+            }
+            instructionApplyRead(json);
+          }).catch(function (error) {
+            if (requestId !== instructionsRequestId || instructionsState !== state) return;
+            state.loading = false;
+            state.failed = true;
+            instructionSetControls();
+            instructionSetStatus(t("instructions.loadFailed") + (error !== null && error !== undefined && error.message ? error.message : String(error)), "error");
+          });
+        }
+
+        function saveInstructions() {
+          var state = instructionsState;
+          if (state === null || state.loading || state.saving || state.failed) return;
+          var text = instructionsEditor !== null ? String(instructionsEditor.value || "") : "";
+          var requestId = ++instructionsRequestId;
+          state.saving = true;
+          instructionSetControls();
+          instructionSetStatus(t("instructions.saving"), "");
+          instructionFetch("save", { content: text, baseVersion: state.baseVersion }).then(function (result) {
+            if (requestId !== instructionsRequestId || instructionsState !== state) return;
+            state.saving = false;
+            var json = result.json;
+            if (json === null) {
+              instructionSetControls();
+              instructionSetStatus(t("instructions.saveFailed") + String(result.text || result.status || ""), "error");
+              return;
+            }
+            if (json.ok === true) {
+              state.baseVersion = typeof json.version === "string" ? json.version : state.baseVersion;
+              state.baseline = text;
+              state.dirty = false;
+              state.conflict = false;
+              instructionFillHistory(json.history);
+              instructionSetControls();
+              instructionUpdateMeta();
+              instructionSetStatus(t("instructions.saved"), "ok");
+              return;
+            }
+            if (json.code === "conflict") {
+              state.conflict = true;
+              if (json.current !== null && json.current !== undefined) {
+                if (typeof json.current.version === "string") state.baseVersion = json.current.version;
+                if (typeof json.current.content === "string") state.baseline = json.current.content;
+                if (typeof json.current.path === "string") state.path = json.current.path;
+              }
+              state.dirty = text !== state.baseline;
+              instructionFillHistory(json.history);
+              instructionSetControls();
+              instructionUpdateMeta();
+              instructionSetStatus(t("instructions.conflict"), "error");
+              return;
+            }
+            instructionSetControls();
+            if (json.code === "too-large") instructionSetStatus(t("instructions.overMax"), "error");
+            else instructionSetStatus(t("instructions.saveFailed") + (json.error ? String(json.error) : ""), "error");
+          }).catch(function (error) {
+            if (requestId !== instructionsRequestId || instructionsState !== state) return;
+            state.saving = false;
+            instructionSetControls();
+            instructionSetStatus(t("instructions.saveFailed") + (error !== null && error !== undefined && error.message ? error.message : String(error)), "error");
+          });
+        }
+
+        function requestReloadInstructions() {
+          var state = instructionsState;
+          if (state === null || state.loading || state.saving) return;
+          if (state.dirty) {
+            askConfirm(t("instructions.discard"), function () {
+              if (instructionsState === state) loadInstructions();
+            });
+            return;
+          }
+          loadInstructions();
+        }
+
+        function loadInstructionsHistoryVersion(name) {
+          var state = instructionsState;
+          if (state === null || state.loading || state.saving || state.failed) return;
+          if (typeof name !== "string" || name === "") return;
+          var requestId = ++instructionsRequestId;
+          instructionSetStatus(t("instructions.loadingHistory"), "");
+          instructionFetch("history", { name: name }).then(function (result) {
+            if (requestId !== instructionsRequestId || instructionsState !== state) return;
+            if (instructionsHistory !== null) instructionsHistory.value = "";
+            var json = result.json;
+            if (json === null || json.ok !== true) {
+              instructionSetStatus(t("instructions.historyFailed"), "error");
+              return;
+            }
+            if (instructionsEditor !== null) instructionsEditor.value = typeof json.content === "string" ? json.content : "";
+            state.conflict = false;
+            state.dirty = instructionsEditor !== null ? String(instructionsEditor.value || "") !== state.baseline : false;
+            instructionUpdateMeta();
+            instructionSetStatus(t("instructions.historyLoaded"), "");
+          }).catch(function (error) {
+            if (requestId !== instructionsRequestId || instructionsState !== state) return;
+            if (instructionsHistory !== null) instructionsHistory.value = "";
+            instructionSetStatus(t("instructions.historyFailed") + (error !== null && error !== undefined && error.message ? " " + error.message : ""), "error");
+          });
+        }
+
+        function openInstructionsPanel() {
+          if (typeof document === "undefined") return;
+          closeStatsPanel();
+          closeInstructionsPanel();
+          var backdrop = statsDiv("wsr-modal-backdrop");
+          backdrop.setAttribute("data-wsr-instructions-modal", "true");
+          var panel = statsDiv("wsr-modal wsr-instructions-modal");
+          backdrop.appendChild(panel);
+          var head = statsDiv("wsr-modal-head");
+          head.appendChild(statsDiv("wsr-modal-title", t("instructions.title")));
+          var close = document.createElement("button");
+          close.type = "button";
+          close.className = "wsr-modal-close";
+          close.textContent = "\u00d7";
+          close.setAttribute("data-wsr-instructions-close", "true");
+          close.addEventListener("click", requestCloseInstructions);
+          head.appendChild(close);
+          panel.appendChild(head);
+
+          var body = statsDiv("wsr-modal-body wsr-instructions-body");
+          panel.appendChild(body);
+          var path = statsDiv("wsr-instructions-path", "");
+          path.setAttribute("data-wsr-instructions-path", "true");
+          body.appendChild(path);
+
+          var toolbar = statsDiv("wsr-instructions-toolbar");
+          var reload = document.createElement("button");
+          reload.type = "button";
+          reload.className = "wsr-btn";
+          reload.setAttribute("data-wsr-instructions-reload", "true");
+          reload.textContent = t("instructions.reload");
+          reload.addEventListener("click", requestReloadInstructions);
+          toolbar.appendChild(reload);
+          var history = document.createElement("select");
+          history.className = "wsr-instructions-history";
+          history.setAttribute("data-wsr-instructions-history", "true");
+          history.addEventListener("change", function () { loadInstructionsHistoryVersion(history.value); });
+          toolbar.appendChild(history);
+          var save = document.createElement("button");
+          save.type = "button";
+          save.className = "wsr-btn wsr-instructions-save";
+          save.setAttribute("data-wsr-instructions-save", "true");
+          save.textContent = t("instructions.save");
+          save.addEventListener("click", saveInstructions);
+          toolbar.appendChild(save);
+          body.appendChild(toolbar);
+
+          var editor = document.createElement("textarea");
+          editor.className = "wsr-instructions-editor";
+          editor.setAttribute("data-wsr-instructions-editor", "true");
+          editor.setAttribute("spellcheck", "false");
+          editor.placeholder = t("instructions.placeholder");
+          editor.addEventListener("input", function () {
+            var state = instructionsState;
+            if (state === null) return;
+            state.dirty = (instructionsEditor !== null ? String(instructionsEditor.value || "") : "") !== state.baseline;
+            instructionUpdateMeta();
+            if (!state.conflict) {
+              if (state.dirty) instructionSetStatus(t("instructions.unsaved"), "");
+              else instructionSetStatus(t("instructions.loaded"), "ok");
+            }
+          });
+          body.appendChild(editor);
+
+          var foot = statsDiv("wsr-instructions-foot");
+          var status = statsDiv("wsr-instructions-status", t("instructions.loading"));
+          status.setAttribute("data-wsr-instructions-status", "true");
+          var count = statsDiv("wsr-instructions-count", "");
+          count.setAttribute("data-wsr-instructions-count", "true");
+          foot.appendChild(status);
+          foot.appendChild(count);
+          body.appendChild(foot);
+          var warning = statsDiv("wsr-instructions-warning", "");
+          warning.setAttribute("data-wsr-instructions-warning", "true");
+          body.appendChild(warning);
+
+          backdrop.addEventListener("click", function (event) {
+            if (event !== undefined && event.target === backdrop) requestCloseInstructions();
+          });
+          document.body.appendChild(backdrop);
+          instructionsModal = backdrop;
+          instructionsEditor = editor;
+          instructionsHistory = history;
+          instructionsStatus = status;
+          instructionsCount = count;
+          instructionsWarning = warning;
+          instructionsPath = path;
+          instructionsSave = save;
+          instructionsReload = reload;
+          instructionsState = {
+            loading: true,
+            saving: false,
+            failed: false,
+            dirty: false,
+            conflict: false,
+            baseVersion: "",
+            baseline: "",
+            path: "",
+            warnBytes: INSTRUCTIONS_WARN_BYTES,
+            maxBytes: INSTRUCTIONS_MAX_BYTES,
+          };
+          instructionSetControls();
+          if (typeof document.addEventListener === "function") document.addEventListener("keydown", onInstructionsKey);
+          loadInstructions();
+          if (typeof editor.focus === "function") {
+            try { editor.focus(); } catch (error) { /* not focusable in this environment */ }
+          }
+        }
+
+        /** Settings -> General row: opens the global AGENTS.md editor. */
+        function InstructionsRow() {
+          return h("div", { className: "wsr-setRow", "data-wsr-instructions-row": "true" },
+            h("div", { className: "wsr-setText" },
+              h("div", { className: "wsr-setTitle" }, t("instructions.settingsTitle")),
+              h("div", { className: "wsr-setDesc" }, t("instructions.settingsDesc")),
+            ),
+            h("div", { className: "wsr-controls" },
+              h("button", {
+                type: "button",
+                className: "wsr-btn",
+                "data-wsr-instructions-open": "true",
+                onClick: function () { openInstructionsPanel(); },
+              }, t("instructions.open")),
+            ),
+          );
         }
 
         /** Session "..." menu row: move the conversation to another workspace. */
@@ -6885,6 +7380,16 @@ function hitSessionLabel(session) {
             }, withFeature(ArgModeRow, "stats"));
           });
 
+          ctx.slots.inject("settings.general.item", function () {
+            return ctx.slots.register({
+              name: "settings.general.item",
+              id: "ws-recency-instructions",
+              order: 49,
+              store: prefs,
+              locale: NS,
+            }, withFeature(InstructionsRow, "instructions"));
+          });
+
           ctx.slots.inject("conversation.chat.assistant-actions", function () {
             return ctx.slots.register({
               name: "conversation.chat.assistant-actions",
@@ -7018,6 +7523,13 @@ function hitSessionLabel(session) {
         };
 
         exports.__stats = { open: openStatsPanel, close: closeStatsPanel, tree: treeVisibleChildren };
+
+        /* The optional global AGENTS.md editor: opened from Settings -> General. */
+        exports.__instructions = {
+          open: openInstructionsPanel,
+          close: closeInstructionsPanel,
+          state: function () { return instructionsState; },
+        };
 
         /* Test hook: how the sidebar ranks a workspace. */
         exports.__sort = { latestByWorkspace: latestByWorkspace };

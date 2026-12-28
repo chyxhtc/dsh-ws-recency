@@ -24,7 +24,8 @@
  *
  * @module dsh-ws-recency
  */
-import { mkdir, readFile, readdir, rename, rm, stat as statPath, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat as statPath, writeFile } from "node:fs/promises";
 import zlib from "node:zlib";
 import { dirname, join } from "node:path";
 
@@ -32,7 +33,7 @@ import { dirname, join } from "node:path";
 export const name = "ws-recency";
 
 /** Version marker reported by the health route. */
-export const HOST_VERSION = "0.38.9";
+export const HOST_VERSION = "0.38.10";
 
 /**
  * Exact routes the client half calls. Registered on the bare web server, so they
@@ -47,11 +48,20 @@ export const TRASH_LIST_PATH = "/ws-recency/trash";
 export const SEARCH_CONTENT_PATH = "/ws-recency/search";
 
 export const HANDOFF_PATH = "/ws-recency/handoff";
+export const INSTRUCTIONS_PATH = "/ws-recency/instructions";
 
 const TRASH_SIDECAR = ".wsr-trash.json";
 
 const STOP_SETTLE_MS = 500;
 const MAX_BODY_BYTES = 16 * 1024;
+const GLOBAL_INSTRUCTIONS_FILE = "AGENTS.md";
+const INSTRUCTIONS_HISTORY_DIR = ".wsr/instructions-history";
+const INSTRUCTIONS_HISTORY_LIMIT = 20;
+const INSTRUCTIONS_MAX_BYTES = 1024 * 1024;
+const INSTRUCTIONS_WARN_BYTES = 64 * 1024;
+const INSTRUCTIONS_READ_LIMIT = 4 * 1024 * 1024;
+/* JSON escaping can multiply a byte several times; keep a full 1 MiB draft acceptable. */
+const INSTRUCTIONS_BODY_BYTES = INSTRUCTIONS_MAX_BYTES * 6 + 64 * 1024;
 const RENAME_RETRY = 4;
 const RENAME_GAP_MS = 150;
 
@@ -115,12 +125,12 @@ function trustedOrigin(req) {
   return isLoopbackHostname(originName) && candidates.some((value) => isLoopbackHostname(value.replace(/:\d+$/, "")));
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, limit = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new Error("request body too large");
+    if (size > limit) throw new Error("request body too large");
     chunks.push(chunk);
   }
   if (chunks.length === 0) return {};
@@ -2929,6 +2939,278 @@ export async function handleAdoptRequest(ctx, req, res) {
   }
 }
 
+/* --------------------------- global AGENTS.md ---------------------------- *
+ * Optional feature (default off on the Client): a Web editor for the file the
+ * Host actually loads as user-global instructions, `<DSH_HOME>/AGENTS.md`.
+ * The old custom-instructions plugin pointed at the profile's AGENTS.md, which
+ * dsh-agent-instructions does not read; this feature follows the loader.
+ *
+ * The file can also be edited outside DSH, so a save carries the version the
+ * editor started from; a mismatch is reported instead of silently overwriting.
+ * Every overwrite keeps the previous content under `.wsr/instructions-history`.
+ * ------------------------------------------------------------------------- */
+
+function instructionFileVersion(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+function decodeInstructionFile(buffer) {
+  let text = buffer.toString("utf8");
+  const hasBom = text.charCodeAt(0) === 0xfeff;
+  if (hasBom) text = text.slice(1);
+  return { text, hasBom };
+}
+
+function instructionFileEol(text) {
+  return String(text).indexOf("\r\n") !== -1 ? "\r\n" : "\n";
+}
+
+function encodeInstructionFile(text, source) {
+  let value = String(text).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (source.eol === "\r\n") value = value.replace(/\n/g, "\r\n");
+  if (source.hasBom) value = "\uFEFF" + value;
+  return Buffer.from(value, "utf8");
+}
+
+/** The editor always sees LF; the original EOL is restored when saving. */
+function editableInstructionText(text) {
+  return String(text).replace(/\r\n/g, "\n");
+}
+
+async function instructionFilePath() {
+  return join(await dshHome(), GLOBAL_INSTRUCTIONS_FILE);
+}
+
+/**
+ * Resolve a symlinked AGENTS.md to the file it points at, so saving replaces the
+ * target instead of the link. A missing file stays at its own path.
+ */
+async function instructionIoPath(display) {
+  try {
+    const info = await lstat(display);
+    if (info.isSymbolicLink()) return await realpath(display);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  return display;
+}
+
+async function readInstructionRaw(display) {
+  const target = await instructionIoPath(display);
+  let info;
+  try {
+    info = await statPath(target);
+  } catch (error) {
+    if (error?.code === "ENOENT") return { target, exists: false, buffer: Buffer.alloc(0) };
+    throw error;
+  }
+  if (!info.isFile()) throw new Error(`global instructions path is not a regular file: ${display}`);
+  if (info.size > INSTRUCTIONS_READ_LIMIT) throw new Error(`global instructions file is too large to edit: ${info.size} bytes`);
+  return { target, exists: true, buffer: await readFile(target) };
+}
+
+function instructionSnapshot(display, raw, exists) {
+  const decoded = decodeInstructionFile(raw);
+  const eol = instructionFileEol(decoded.text);
+  return {
+    path: display,
+    exists,
+    content: editableInstructionText(decoded.text),
+    version: exists ? instructionFileVersion(raw) : "",
+    sizeBytes: raw.length,
+    maxBytes: INSTRUCTIONS_MAX_BYTES,
+    warnBytes: INSTRUCTIONS_WARN_BYTES,
+    warning: raw.length > INSTRUCTIONS_WARN_BYTES,
+    eol: eol === "\r\n" ? "crlf" : "lf",
+    bom: decoded.hasBom,
+  };
+}
+
+async function instructionsHistoryDirectory() {
+  return join(await dshHome(), INSTRUCTIONS_HISTORY_DIR);
+}
+
+async function instructionHistoryList() {
+  const directory = await instructionsHistoryDirectory();
+  let names;
+  try {
+    names = await readdir(directory);
+  } catch (error) {
+    if (error?.code === "ENOENT") return [];
+    throw error;
+  }
+  const entries = [];
+  for (const name of names) {
+    if (!/^\d+-[0-9a-f]{8}\.md$/.test(name)) continue;
+    let info;
+    try {
+      info = await statPath(join(directory, name));
+    } catch {
+      continue;
+    }
+    if (!info.isFile()) continue;
+    entries.push({ name, at: Number(name.slice(0, name.indexOf("-"))), sizeBytes: info.size });
+  }
+  entries.sort((a, b) => b.at - a.at || (a.name < b.name ? 1 : -1));
+  return entries;
+}
+
+async function backupInstructionFile(buffer) {
+  if (buffer.length === 0) return;
+  const directory = await instructionsHistoryDirectory();
+  await mkdir(directory, { recursive: true });
+  const name = `${Date.now()}-${randomUUID().slice(0, 8)}.md`;
+  await writeFile(join(directory, name), buffer, { flag: "wx" });
+  const entries = await instructionHistoryList();
+  for (const entry of entries.slice(INSTRUCTIONS_HISTORY_LIMIT)) {
+    try {
+      await rm(join(directory, entry.name), { force: true });
+    } catch {
+      /* an old backup that cannot be removed is harmless */
+    }
+  }
+}
+
+let instructionWriteTail = Promise.resolve();
+
+/** Serialize in-process saves so two callers cannot both pass the version check. */
+function withInstructionLock(task) {
+  const run = instructionWriteTail.then(task, task);
+  instructionWriteTail = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+/** Read `<DSH_HOME>/AGENTS.md`, including the metadata needed for a safe save. */
+export async function readGlobalInstructions() {
+  const display = await instructionFilePath();
+  const raw = await readInstructionRaw(display);
+  return {
+    ok: true,
+    ...instructionSnapshot(display, raw.buffer, raw.exists),
+    history: (await instructionHistoryList()).slice(0, INSTRUCTIONS_HISTORY_LIMIT),
+  };
+}
+
+/** Read one saved previous version into text; the caller decides whether to keep it. */
+export async function readInstructionHistory(name) {
+  if (typeof name !== "string" || !/^\d+-[0-9a-f]{8}\.md$/.test(name)) {
+    return { ok: false, code: "invalid", error: "invalid history entry" };
+  }
+  try {
+    const buffer = await readFile(join(await instructionsHistoryDirectory(), name));
+    return { ok: true, name, content: editableInstructionText(decodeInstructionFile(buffer).text), sizeBytes: buffer.length, at: Number(name.slice(0, name.indexOf("-"))) };
+  } catch {
+    return { ok: false, code: "not-found", error: "history entry not found" };
+  }
+}
+
+/**
+ * Replace the global instructions after checking the version the editor read.
+ *
+ * `baseVersion` is the version returned by the last read (or the latest
+ * conflict report); when the file changed in the meantime the save is refused
+ * and the current snapshot is returned for the Client to resolve. Bytes are
+ * written to a sibling temp file and renamed over the target; the previous
+ * content is copied into the history first.
+ */
+export async function saveGlobalInstructions(content, baseVersion) {
+  if (typeof content !== "string") return { ok: false, code: "invalid", error: "content must be a string" };
+  if (typeof baseVersion !== "string") return { ok: false, code: "invalid", error: "baseVersion is required" };
+  return withInstructionLock(async () => {
+    const display = await instructionFilePath();
+    const raw = await readInstructionRaw(display);
+    const currentVersion = raw.exists ? instructionFileVersion(raw.buffer) : "";
+    if (currentVersion !== baseVersion) {
+      return {
+        ok: false,
+        code: "conflict",
+        error: "AGENTS.md changed on disk",
+        current: instructionSnapshot(display, raw.buffer, raw.exists),
+        history: (await instructionHistoryList()).slice(0, INSTRUCTIONS_HISTORY_LIMIT),
+      };
+    }
+
+    const currentDecoded = decodeInstructionFile(raw.buffer);
+    const source = { hasBom: raw.exists ? currentDecoded.hasBom : false, eol: instructionFileEol(currentDecoded.text) };
+    const output = encodeInstructionFile(content, source);
+    if (output.length > INSTRUCTIONS_MAX_BYTES) {
+      return { ok: false, code: "too-large", error: `AGENTS.md would be ${output.length} bytes; the limit is ${INSTRUCTIONS_MAX_BYTES}` };
+    }
+
+    if (raw.exists && output.equals(raw.buffer)) {
+      return {
+        ok: true,
+        version: currentVersion,
+        sizeBytes: raw.length,
+        history: (await instructionHistoryList()).slice(0, INSTRUCTIONS_HISTORY_LIMIT),
+      };
+    }
+
+    if (raw.exists) await backupInstructionFile(raw.buffer);
+    await mkdir(dirname(raw.target), { recursive: true });
+    const temporary = join(dirname(raw.target), `.AGENTS.md.${process.pid}-${randomUUID().slice(0, 8)}.tmp`);
+    try {
+      await writeFile(temporary, output, { flag: "wx" });
+      if (!(await moveWithRetry(temporary, raw.target))) throw new Error("could not replace AGENTS.md");
+    } catch (error) {
+      try {
+        await rm(temporary, { force: true });
+      } catch {
+        /* best effort */
+      }
+      throw error;
+    }
+
+    return {
+      ok: true,
+      version: instructionFileVersion(output),
+      sizeBytes: output.length,
+      savedAt: Date.now(),
+      history: (await instructionHistoryList()).slice(0, INSTRUCTIONS_HISTORY_LIMIT),
+    };
+  });
+}
+
+/**
+ * POST { action: "read" | "save" | "history", ... }
+ *
+ * The read/write feature is gated on the Client; this route only guards the
+ * origin and serializes access to the one known global file.
+ */
+export async function handleInstructionsRequest(req, res) {
+  if ((req.method ?? "POST").toUpperCase() !== "POST") {
+    sendJson(res, 405, { ok: false, error: "method not allowed" });
+    return;
+  }
+  if (!trustedOrigin(req)) {
+    sendJson(res, 403, { ok: false, error: "origin not trusted" });
+    return;
+  }
+  try {
+    const body = await readJsonBody(req, INSTRUCTIONS_BODY_BYTES);
+    const action = body !== null && body !== undefined && typeof body.action === "string" ? body.action : "read";
+    if (action === "read") {
+      sendJson(res, 200, await readGlobalInstructions());
+      return;
+    }
+    if (action === "history") {
+      const result = await readInstructionHistory(body !== null ? body.name : undefined);
+      sendJson(res, result.ok ? 200 : (result.code === "invalid" ? 400 : 404), result);
+      return;
+    }
+    if (action === "save") {
+      const result = await saveGlobalInstructions(body !== null ? body.content : undefined, body !== null ? body.baseVersion : undefined);
+      const status = result.ok ? 200 : result.code === "conflict" ? 409 : result.code === "too-large" ? 413 : 400;
+      sendJson(res, status, result);
+      return;
+    }
+    sendJson(res, 400, { ok: false, error: "unknown action" });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    sendJson(res, message === "request body too large" ? 413 : 500, { ok: false, error: message });
+  }
+}
+
 /** POST { sessionId, workspaceId } -> move that session to another workspace. */
 export async function handleMoveRequest(ctx, req, res) {
   if ((req.method ?? "POST").toUpperCase() !== "POST") {
@@ -3027,9 +3309,16 @@ export function apply(ctx) {
         handler: (req, res) => sendJson(res, 200, {
           ok: true,
           version: HOST_VERSION,
-          routes: { stats: statsMounted, trash: trashMounted, move: moveMounted, search: searchMounted },
+          routes: { stats: statsMounted, trash: trashMounted, move: moveMounted, search: searchMounted, instructions: instructionsMounted },
         }),
       }), "ws-recency: health route");
+
+      instructionsMounted = true;
+      webCtx.effect(() => server.register({
+        kind: "exact",
+        path: INSTRUCTIONS_PATH,
+        handler: (req, res) => handleInstructionsRequest(req, res),
+      }), "ws-recency: instructions route");
 
       webCtx.inject(["sessionPersistence"], (statsCtx) => {
         statsMounted = true;
@@ -3094,3 +3383,4 @@ let statsMounted = false;
 let trashMounted = false;
 let moveMounted = false;
 let searchMounted = false;
+let instructionsMounted = false;
