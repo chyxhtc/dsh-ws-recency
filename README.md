@@ -48,7 +48,7 @@ dsh plugin --profile <profile> add dsh-ws-recency
 或固定版本（Release 附件）：
 
 ```powershell
-dsh plugin --profile <profile> add https://github.com/chyxhtc/dsh-ws-recency/releases/download/v0.37.10/dsh-ws-recency-0.37.10.tgz
+dsh plugin --profile <profile> add https://github.com/chyxhtc/dsh-ws-recency/releases/download/v0.38.10/dsh-ws-recency-0.38.10.tgz
 ```
 
 也可以从仓库直装：`dsh plugin --profile <profile> add github:chyxhtc/dsh-ws-recency`。
