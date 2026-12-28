@@ -54,7 +54,7 @@ dsh plugin --profile <profile> add https://github.com/chyxhtc/dsh-ws-recency/rel
 
 装完把 `dsh-ws-recency` 加进 `~/.hypers-work/profiles/<profile>/package.json` 的 `dsh.profile.bundles`，重启应用（宿主那半边的路由不热更）。
 
-兼容 DSH 0.2.x 与 0.3.x（在 DSH 0.3.0-rc.2 上验证过）。
+兼容 DSH 0.2.x、0.3.x 与 0.4.x（0.3.0-rc.4 上实际运行验证；0.4.0 按 0.4.0-rc.1 的升级指南逐项适配，静态核对，尚未在真实 0.4 上跑过）。
 
 ## 设置
 

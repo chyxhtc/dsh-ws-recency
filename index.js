@@ -32,7 +32,7 @@ import { dirname, join } from "node:path";
 export const name = "ws-recency";
 
 /** Version marker reported by the health route. */
-export const HOST_VERSION = "0.38.8";
+export const HOST_VERSION = "0.38.9";
 
 /**
  * Exact routes the client half calls. Registered on the bare web server, so they
@@ -221,7 +221,7 @@ export async function trashSession(ctx, sessionId) {
   }
 
   try {
-    await ctx.parallel("workspace/session-stop", { sessionId });
+    await ctx.parallel("workspace/session-stop", { sessionId, sessionIds: [sessionId] });
   } catch {
     /* stopping is best effort, exactly like "stop and archive" */
   }
@@ -297,7 +297,7 @@ export async function trashSession(ctx, sessionId) {
        to avoid. */
     for (const child of descendants) {
       try {
-        try { await ctx.parallel("workspace/session-stop", { sessionId: child.id }); } catch { /* best effort */ }
+        try { await ctx.parallel("workspace/session-stop", { sessionId: child.id, sessionIds: [child.id] }); } catch { /* best effort */ }
         try { await ctx.workspaceRegistry.archiveSession(child.id); } catch { /* an older Host may not offer it */ }
         const childTrash = await trashSessionLog(ctx, child, trashRoot, batchStamp);
         if (childTrash === undefined) {
@@ -779,6 +779,76 @@ function normalizedPath(value) {
   return typeof value === "string" ? value.replace(/[\\/]+$/, "").toLowerCase() : "";
 }
 
+/**
+ * Directories a workspace owns.
+ *
+ * DSH 0.3 puts the single directory on `workspace.path`; DSH 0.4 (workspace
+ * storage v3) removes it and gives the workspace an environment whose
+ * resources list its directories (`defaultEnvironmentId` names that
+ * environment). Read both shapes, so one plugin serves either Host.
+ */
+function workspaceDirectories(ctx, workspace) {
+  const directories = [];
+  if (workspace === null || workspace === undefined) return directories;
+  const environmentId = typeof workspace.defaultEnvironmentId === "string" ? workspace.defaultEnvironmentId : "";
+  const environments = ctx !== null && ctx !== undefined && ctx.workspaceRegistry !== undefined && ctx.workspaceRegistry !== null
+    ? ctx.workspaceRegistry.environments
+    : undefined;
+  if (environmentId !== "" && environments !== undefined && environments !== null && typeof environments.get === "function") {
+    try {
+      const environment = environments.get(environmentId);
+      const resources = environment !== null && environment !== undefined && Array.isArray(environment.resources) ? environment.resources : [];
+      for (const resource of resources) {
+        if (resource !== null && resource !== undefined && resource.kind === "dir" && typeof resource.path === "string" && resource.path !== "") {
+          directories.push(resource.path);
+        }
+      }
+    } catch {
+      /* an unreadable environment falls through to the 0.3 fields */
+    }
+  }
+  if (directories.length === 0) {
+    if (typeof workspace.path === "string" && workspace.path !== "") directories.push(workspace.path);
+    else if (typeof workspace.cwd === "string" && workspace.cwd !== "") directories.push(workspace.cwd);
+  }
+  return directories;
+}
+
+/** The directory a moved session or new conversation starts in. */
+function workspaceMainDirectory(ctx, workspace) {
+  if (workspace === null || workspace === undefined) return "";
+  const environmentId = typeof workspace.defaultEnvironmentId === "string" ? workspace.defaultEnvironmentId : "";
+  const environments = ctx !== null && ctx !== undefined && ctx.workspaceRegistry !== undefined && ctx.workspaceRegistry !== null
+    ? ctx.workspaceRegistry.environments
+    : undefined;
+  if (environmentId !== "" && environments !== undefined && environments !== null && typeof environments.mainDirectory === "function") {
+    try {
+      const directory = environments.mainDirectory(environmentId);
+      if (typeof directory === "string" && directory !== "") return directory;
+    } catch {
+      /* fall through */
+    }
+  }
+  if (typeof workspace.path === "string" && workspace.path !== "") return workspace.path;
+  return typeof workspace.cwd === "string" ? workspace.cwd : "";
+}
+
+/** The first workspace that owns the given directory, across its resources. */
+function workspaceByDirectory(ctx, workspaces, directory) {
+  if (typeof directory !== "string" || directory === "") return undefined;
+  const wanted = normalizedPath(directory);
+  for (const workspace of Array.isArray(workspaces) ? workspaces : []) {
+    if (workspaceDirectories(ctx, workspace).some((candidate) => normalizedPath(candidate) === wanted)) return workspace;
+  }
+  return undefined;
+}
+
+/** DSH 0.4+: workspaces own an environment (possibly several directories). */
+function workspacesHaveEnvironments(ctx) {
+  return ctx !== null && ctx !== undefined && ctx.workspaceRegistry !== undefined && ctx.workspaceRegistry !== null
+    && ctx.workspaceRegistry.environments !== undefined && ctx.workspaceRegistry.environments !== null;
+}
+
 async function searchIndexDirectory() {
   return join(await dshHome(), ".wsr", "search");
 }
@@ -1095,8 +1165,11 @@ export async function searchSessions(ctx, query, options = {}) {
   const workspaces = typeof ctx.workspaceRegistry?.list === "function" ? ctx.workspaceRegistry.list() : [];
   const workspaceByPath = new Map();
   for (const workspace of Array.isArray(workspaces) ? workspaces : []) {
-    const path = normalizedPath(workspace?.path ?? workspace?.cwd);
-    if (path !== "") workspaceByPath.set(path, typeof workspace.name === "string" ? workspace.name : workspace.title || "");
+    const name = typeof workspace.name === "string" ? workspace.name : workspace.title || "";
+    for (const directory of workspaceDirectories(ctx, workspace)) {
+      const path = normalizedPath(directory);
+      if (path !== "") workspaceByPath.set(path, name);
+    }
   }
 
   let snapshots = [];
@@ -1507,21 +1580,21 @@ export async function moveSessionToWorkspace(ctx, sessionId, workspaceId) {
 
   const workspaces = ctx.workspaceRegistry.list();
   const target = workspaces.find((workspace) => workspace.id === workspaceId)
-    ?? workspaces.find((workspace) => workspace.path === workspaceId);
+    ?? workspaceByDirectory(ctx, workspaces, workspaceId);
   if (target === undefined) return { ok: false, error: "workspace not found" };
-  const targetPath = target.path;
+  const targetPath = workspaceMainDirectory(ctx, target);
+  if (targetPath === "") return { ok: false, error: "target workspace has no directory" };
   if (header.cwd === targetPath) {
     /* Already pointed at the target: a previous attempt moved the log but died
        before the bookkeeping (the app's in-memory header refused it). Repair the
-       membership instead of failing, so such a session is not left unlisted. */
-    try {
-      await target.attachSession(sessionId);
-    } catch (error) {
-      return { ok: false, error: `session is already in that directory but the workspace refused it: ${error instanceof Error ? error.message : String(error)}` };
-    }
+       membership instead of failing, so such a session is not left unlisted.
+       DSH 0.4 refuses to attach while another workspace still accounts for the
+       session, so detach the old memberships first and restore them if the
+       attach is refused. */
     const stale = [];
+    const rawBefore = await rawWorkspaceMembership();
     for (const workspace of workspaces) {
-      if (!Array.isArray(workspace.sessionIds) || !workspace.sessionIds.includes(sessionId)) continue;
+      if (!listedBy(workspace, rawBefore, sessionId)) continue;
       if (workspace.id === target.id) continue;
       try {
         await workspace.detachSession(sessionId);
@@ -1529,6 +1602,15 @@ export async function moveSessionToWorkspace(ctx, sessionId, workspaceId) {
       } catch {
         /* a stale membership that filters itself out anyway */
       }
+    }
+    try {
+      await target.attachSession(sessionId);
+    } catch (error) {
+      for (const workspace of workspaces) {
+        if (!stale.includes(workspace.id)) continue;
+        try { await workspace.attachSession(sessionId); } catch { /* best effort */ }
+      }
+      return { ok: false, error: `session is already in that directory but the workspace refused it: ${error instanceof Error ? error.message : String(error)}` };
     }
     return { ok: true, repaired: true, workspace: target.id, path: targetPath, detached: stale };
   }
@@ -1542,7 +1624,7 @@ export async function moveSessionToWorkspace(ctx, sessionId, workspaceId) {
   if (!targetDirectory.isDirectory()) return { ok: false, error: "target path is not a directory" };
 
   try {
-    await ctx.parallel("workspace/session-stop", { sessionId });
+    await ctx.parallel("workspace/session-stop", { sessionId, sessionIds: [sessionId] });
   } catch {
     /* stopping is best effort, exactly like "stop and archive" */
   }
@@ -1652,29 +1734,36 @@ export async function moveSessionToWorkspace(ctx, sessionId, workspaceId) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 
-  /* Attach first, detach second: a refused attach must not orphan the session. */
-  try {
-    await target.attachSession(sessionId);
-  } catch (error) {
-    await rollback();
-    return { ok: false, error: `the workspace refused the attach: ${error instanceof Error ? error.message : String(error)}` };
-  }
-
-  /* Detach by the RAW record, not the filtered view: once the header carries the
-     new cwd, the old workspace's own `sessionIds` getter already hides the id, so
-     an "is it listed?" check would skip exactly the membership that has to go. */
-  const detached = [];
+  /* DSH 0.4 refuses to attach a session that another workspace still accounts
+     for (WorkspaceSessionOwnedError), so detach the old memberships before the
+     attach. The old owners are kept so a refused attach can put them back once
+     the log has been rolled back to its old header. */
   const raw = await rawWorkspaceMembership();
+  const previousOwners = [];
   for (const workspace of workspaces) {
     if (workspace.id === target.id) continue;
-    const record = raw === null ? undefined : raw.get(workspace.id);
-    if (record !== undefined && !record.sessionIds.includes(sessionId)) continue;
+    if (!listedBy(workspace, raw, sessionId)) continue;
+    previousOwners.push(workspace);
+  }
+  const detached = [];
+  for (const workspace of previousOwners) {
     try {
       await workspace.detachSession(sessionId);
       detached.push(workspace.id);
     } catch {
-      /* the session is already in the target; a stale membership is cosmetic */
+      /* a membership that cannot be removed may still make the attach fail below */
     }
+  }
+  try {
+    await target.attachSession(sessionId);
+  } catch (error) {
+    await rollback();
+    try { if (typeof ctx.workspaceRegistry.indexHeader === "function") await ctx.workspaceRegistry.indexHeader(header); } catch { /* the index rebuilds from disk */ }
+    for (const workspace of previousOwners) {
+      if (!detached.includes(workspace.id)) continue;
+      try { await workspace.attachSession(sessionId); } catch { /* best effort */ }
+    }
+    return { ok: false, error: `the workspace refused the attach: ${error instanceof Error ? error.message : String(error)}` };
   }
 
   try {
@@ -1697,22 +1786,23 @@ export async function moveSessionToWorkspace(ctx, sessionId, workspaceId) {
 export async function adoptOrphanSessions(ctx) {
   const snapshots = await ctx.sessionPersistence.list();
   const workspaces = ctx.workspaceRegistry.list();
-  const byPath = new Map();
-  for (const workspace of workspaces) byPath.set(workspace.path, workspace);
   const adopted = [];
   const raw = await rawWorkspaceMembership();
   let cleaned = 0;
+  /* DSH 0.4 decouples membership from the session's cwd (a workspace owns a set
+     of directories), so a workspace listing a session whose cwd is somewhere
+     else is legitimate there; only 0.3's cwd-derived membership may be cleaned. */
+  const membershipFollowsCwd = !workspacesHaveEnvironments(ctx);
   for (const snapshot of snapshots) {
     const header = snapshot !== null && snapshot !== undefined ? snapshot.header : undefined;
     if (header === undefined || header === null || typeof header.cwd !== "string" || typeof header.id !== "string") continue;
-    const target = byPath.get(header.cwd);
+    const target = workspaceByDirectory(ctx, workspaces, header.cwd);
     /* Stale memberships first: a workspace whose path is not this session's cwd
        must not keep listing it - that is what puts one session in two groups. */
-    if (raw !== null) {
+    if (membershipFollowsCwd) {
       for (const workspace of workspaces) {
         if (target !== undefined && workspace.id === target.id) continue;
-        const record = raw.get(workspace.id);
-        if (record === undefined || !record.sessionIds.includes(header.id)) continue;
+        if (!listedBy(workspace, raw, header.id)) continue;
         try {
           await workspace.detachSession(header.id);
           cleaned += 1;
@@ -1722,11 +1812,7 @@ export async function adoptOrphanSessions(ctx) {
       }
     }
     if (target === undefined) continue;
-    const record = raw === null ? undefined : raw.get(target.id);
-    /* Without the raw table, fall back to the registry's own (filtered) view. */
-    const physically = record !== undefined
-      ? record.sessionIds.includes(header.id)
-      : Array.isArray(target.sessionIds) && target.sessionIds.includes(header.id);
+    const physically = listedBy(target, raw, header.id);
     if (physically) continue;
     try {
       await target.attachSession(header.id);
@@ -2137,7 +2223,7 @@ export async function listTrash(ctx = null) {
       }
     }
     const cwdValue = sidecar !== null && typeof sidecar.cwd === "string" ? sidecar.cwd : null;
-    const workspace = cwdValue === null ? undefined : workspaces.find((candidate) => candidate.path === cwdValue);
+    const workspace = workspaceByDirectory(ctx, workspaces, cwdValue);
     const workspaceName = workspace === undefined
       ? ""
       : (typeof workspace.name === "string" && workspace.name !== ""
@@ -2156,7 +2242,7 @@ export async function listTrash(ctx = null) {
       /* The panel groups by directory; a name makes that header readable. */
       workspaceId: workspace === undefined ? null : (workspace.id ?? null),
       workspace: workspaceName,
-      workspacePath: workspace === undefined ? null : (workspace.path ?? null),
+      workspacePath: workspace === undefined ? null : (workspaceMainDirectory(ctx, workspace) || null),
       reason: sidecar !== null && typeof sidecar.reason === "string" ? sidecar.reason : "unknown",
       at: sidecar !== null && typeof sidecar.at === "number" ? sidecar.at : 0,
       /* A delete batch: the parent carries the count, the children its id. */
@@ -2200,7 +2286,7 @@ export async function restoreTrashEntry(ctx, name) {
     /* not archived (older entries) or the Host refused; the attach below still runs */
   }
   const workspaces = ctx.workspaceRegistry.list();
-  const owner = workspaces.find((workspace) => workspace.path === sidecar.cwd);
+  const owner = workspaceByDirectory(ctx, workspaces, sidecar.cwd);
   let attached = false;
   if (owner !== undefined) {
     try {
@@ -2247,7 +2333,7 @@ export async function restoreTrashEntry(ctx, name) {
         await rename(join(root, sibling.name, file.name), join(childDir, file.name));
       }
       try { await ctx.workspaceRegistry.unarchiveSession(record.sessionId); } catch { /* not archived */ }
-      const childOwner = ctx.workspaceRegistry.list().find((workspace) => workspace.path === record.cwd);
+      const childOwner = workspaceByDirectory(ctx, ctx.workspaceRegistry.list(), record.cwd);
       if (childOwner !== undefined) {
         try { await childOwner.attachSession(record.sessionId); } catch { /* the list still finds it */ }
       }
@@ -2391,6 +2477,10 @@ async function titleFromLog(ctx, sessionId) {
 
 /** Whether a workspace lists the session in the stored table rather than the filtered view. */
 function listedBy(workspace, raw, sessionId) {
+  /* 0.4 exposes the durable membership directly, without the filtered list. */
+  if (workspace !== null && workspace !== undefined && typeof workspace.accounts === "function") {
+    try { return workspace.accounts(sessionId) === true; } catch { /* fall through to the raw table */ }
+  }
   const record = raw === null ? undefined : raw.get(workspace.id);
   if (record !== undefined) return record.sessionIds.includes(sessionId);
   return Array.isArray(workspace.sessionIds) && workspace.sessionIds.includes(sessionId);
@@ -2478,7 +2568,7 @@ export async function listArchivedSessions(ctx) {
 
     const cwd = typeof header?.cwd === "string" && header.cwd !== "" ? header.cwd : null;
     let workspace = workspaces.find((candidate) => listedBy(candidate, raw, sessionId));
-    if (workspace === undefined && cwd !== null) workspace = workspaces.find((candidate) => candidate.path === cwd);
+    if (workspace === undefined && cwd !== null) workspace = workspaceByDirectory(ctx, workspaces, cwd);
 
     /* Is the log still there? `stat` and the listing can disagree when the
        directory was removed under a running Host, so ask directly once and
@@ -2509,7 +2599,7 @@ export async function listArchivedSessions(ctx) {
       sizeBytes,
       blank: listMeta?.blank === true,
       workspaceId: workspace !== undefined ? workspace.id : null,
-      workspacePath: workspace !== undefined ? workspace.path : null,
+      workspacePath: workspace !== undefined ? (workspaceMainDirectory(ctx, workspace) || null) : null,
       workspace: workspace === undefined
         ? ""
         : (typeof workspace.name === "string" && workspace.name !== ""
@@ -2576,7 +2666,7 @@ export async function restoreArchivedSession(ctx, sessionId) {
   const raw = await rawWorkspaceMembership();
   let listed = workspaces.some((workspace) => listedBy(workspace, raw, sessionId));
   if (!listed && cwd !== null) {
-    const owner = workspaces.find((workspace) => workspace.path === cwd);
+    const owner = workspaceByDirectory(ctx, workspaces, cwd);
     if (owner !== undefined) {
       try {
         await owner.attachSession(sessionId);

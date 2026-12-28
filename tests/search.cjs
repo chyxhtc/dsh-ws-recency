@@ -143,6 +143,21 @@ function response() {
   assert.ok(byWorkspace.hits.every((hit) => hit.workspace === "Work"), "the workspace filter excludes the others");
   const byOtherWorkspace = await mod.searchSessions(ctx, "build ws:nowhere");
   assert.strictEqual(byOtherWorkspace.hits.length, 0, "a workspace filter that matches nothing returns nothing");
+  /* DSH 0.4: the workspace has environments (no `path`); the filter and its
+     label resolve through the default environment's main directory. */
+  const ctx04 = {
+    ...ctx,
+    workspaceRegistry: {
+      list: () => [{ id: "w-1", name: "Work", defaultEnvironmentId: "e-1" }],
+      environments: {
+        get: () => ({ resources: [{ kind: "dir", path: "C:\\work" }] }),
+        mainDirectory: () => "C:\\work",
+      },
+    },
+  };
+  const envWorkspace = await mod.searchSessions(ctx04, "build ws:work");
+  assert.ok(envWorkspace.hits.length >= 1, "a 0.4 workspace filter resolves the environment directory");
+  assert.ok(envWorkspace.hits.every((hit) => hit.workspace === "Work"), "the 0.4 environment supplies the workspace label");
   const byRole = await mod.searchSessions(ctx, "build role:assistant");
   assert.ok(byRole.hits.every((hit) => hit.role !== "user"), "the role filter drops the other side");
   const excluded = await mod.searchSessions(ctx, "build -unrelated");

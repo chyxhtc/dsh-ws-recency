@@ -502,3 +502,15 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
   - 下钻时保留当前 `body.scrollTop`，返回时按 `statsStack` 条目里记录的滚动位置恢复；stack 项现在带 `scroll`。
   - `loadStats` 用 `statsGeneration` 代次 + AbortController 取消过期请求，快速来回点时旧响应不会覆盖新内容。
   - `selfcheck` 改为断言：点行不新建 modal、body 是同一个、下钻保留滚动 40、返回不增加 fetch 次数、回到父会话内容、返回后滚动回到 40、返回按钮消失。
+
+## 0.38.9
+
+- 适配 DSH 0.4.0 线（按 `@deepseek-ai/dsh@0.4.0-rc.1` 的 `docs/upgrade-guide`，从 0.3.0-rc.4 起逐项核对）：
+  - `engines.dsh` 从 `>=0.2.0-rc.2 <0.4.0` 放宽到 `>=0.2.0-rc.2 <0.4.1`，覆盖 0.4.0 正式版及其预发布。
+  - 工作区目录：0.4 移除 `Workspace.path`，改为 `defaultEnvironmentId` 指向环境的资源列表；新增 `workspaceDirectories` / `workspaceMainDirectory` / `workspaceByDirectory`，0.3 读 `path`，0.4 读 `ctx.workspaceRegistry.environments`（`get` / `mainDirectory`）。搜索标签、移动目标、回收站/归档的目录归属与恢复、补登记、列表展示都改用它们。
+  - `workspace/session-stop` 同时携带 `{ sessionId, sessionIds: [id] }`，兼容 0.3 的 `sessionId` 与 0.4 的列表形状。
+  - 移动：0.4 的 `attachSession` 会以 `WorkspaceSessionOwnedError` 拒绝仍被其他工作区记账的会话，改为先 detach 旧工作区再 attach；attach 失败回滚日志并挂回旧工作区；修复分支同样先 detach 再 attach。
+  - `adoptOrphanSessions` 在 0.4 不再按 cwd 清理旧工作区成员（0.4 的成员关系不再由 cwd 决定，一个工作区可拥有多个目录）；`listedBy` 优先用 0.4 的 `workspace.accounts()`。
+  - 核对过、确认不涉及的 0.4 变化：本插件用到的 client slots（`sidebar.*`、`conversation.chat.*`、`settings.general.item`、`plugins.detail.section`、`shell.overlay`）与 DOM 钩子（`data-row-key`、`_groupSection`、`sessionOverflowButton`、`data-chat-turn`、`data-conversation-*` 等）在 0.4.0-rc.1 里都还在；标准 props（`useWorkspaces`、`useSessions`）未变；`WorkspaceView.path` 仍在。
+  - 测试：`move` 增加 environments 形状、detach-before-attach 与 session-stop 载荷断言；`search` 增加 0.4 环境目录下的工作区过滤断言；8 套测试全过。
+  - 风险：本机仍在 DSH 0.3.0-rc.4，0.4 侧只做到按 0.4.0-rc.1 包与指南静态核对，没有真实 0.4 运行验证。

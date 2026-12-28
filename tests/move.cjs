@@ -12,7 +12,8 @@ const { pathToFileURL } = require("node:url");
 
 const modulePath = pathToFileURL(path.join(__dirname, "..", "index.js")).href;
 
-function fixture(root) {
+function fixture(root, options = {}) {
+  const useEnvironments = options.environments === true;
   const oldCwd = path.join(root, "old-workspace");
   const targetCwd = path.join(root, "target-workspace");
   fs.mkdirSync(oldCwd, { recursive: true });
@@ -35,6 +36,7 @@ function fixture(root) {
     attachFails: false,
     projcacheDeleted: false,
     stopped: false,
+    stopPayloads: [],
   };
 
   const persistence = {
@@ -52,26 +54,44 @@ function fixture(root) {
     },
   };
 
-  const workspaces = [
-    {
-      id: "w-old",
-      path: oldCwd,
-      sessionIds: ["sid"],
-      title: "old",
-      detachSession: async (id) => { state.detached.push(id); },
-      attachSession: async (id) => { state.attached.push(id); },
+  const oldWorkspace = {
+    id: "w-old",
+    sessionIds: ["sid"],
+    title: "old",
+    detachSession: async (id) => {
+      state.detached.push(id);
+      oldWorkspace.sessionIds = oldWorkspace.sessionIds.filter((candidate) => candidate !== id);
     },
-    {
-      id: "w-target",
-      path: targetCwd,
-      sessionIds: [],
-      title: "target",
-      attachSession: async (id) => {
-        if (state.attachFails) throw new Error("refused");
-        state.attached.push(id);
-      },
+    attachSession: async (id) => {
+      state.attached.push(id);
+      if (!oldWorkspace.sessionIds.includes(id)) oldWorkspace.sessionIds.push(id);
     },
-  ];
+  };
+  if (useEnvironments) oldWorkspace.defaultEnvironmentId = "env-old";
+  else oldWorkspace.path = oldCwd;
+  const targetWorkspace = {
+    id: "w-target",
+    sessionIds: [],
+    title: "target",
+    attachSession: async (id) => {
+      if (state.attachFails) throw new Error("refused");
+      /* DSH 0.4 ownership rule: attach refuses while another workspace accounts for the session. */
+      if (useEnvironments && oldWorkspace.sessionIds.includes(id)) throw new Error("WorkspaceSessionOwnedError");
+      state.attached.push(id);
+      if (!targetWorkspace.sessionIds.includes(id)) targetWorkspace.sessionIds.push(id);
+    },
+  };
+  if (useEnvironments) targetWorkspace.defaultEnvironmentId = "env-target";
+  else targetWorkspace.path = targetCwd;
+  const workspaces = [oldWorkspace, targetWorkspace];
+  const environments = useEnvironments
+    ? {
+        get: (id) => ({
+          resources: [{ kind: "dir", path: id === "env-old" ? oldCwd : targetCwd }],
+        }),
+        mainDirectory: (id) => (id === "env-old" ? oldCwd : targetCwd),
+      }
+    : undefined;
 
   const live = { header: { ...state.header } };
   const ctx = {
@@ -82,15 +102,20 @@ function fixture(root) {
       list: () => workspaces,
       indexHeader: async (header) => { live.header = header; },
       readSessionHeader: async () => live.header,
+      ...(environments === undefined ? {} : { environments }),
     },
-    parallel: async () => { state.stopped = true; },
+    parallel: async (event, payload) => {
+      if (event !== "workspace/session-stop") return;
+      state.stopped = true;
+      state.stopPayloads.push(payload);
+    },
     get: (name) => (name === "storageDomain"
       ? { get: () => ({ table: () => ({ delete: async () => { state.projcacheDeleted = true; } }) }) }
       : undefined),
     emit() {},
   };
 
-  return { ctx, state, live, oldCwd, targetCwd, sourceDir, root };
+  return { ctx, state, live, oldCwd, targetCwd, sourceDir, root, oldWorkspace, targetWorkspace };
 }
 
 (async () => {
@@ -122,6 +147,29 @@ function fixture(root) {
     assert.strictEqual(fs.existsSync(f.sourceDir), false, "the old log directory is parked");
     assert.ok(fs.existsSync(result.backup), "the backup exists in the trash");
     assert.strictEqual(result.path, f.targetCwd);
+  }
+
+  /* ---------- DSH 0.4: environments replace workspace.path --------------- */
+  {
+    const f = fixture(path.join(root, "env"), { environments: true });
+    const originalCreate = f.ctx.sessionPersistence.create;
+    f.ctx.sessionPersistence.create = async (header) => {
+      const handle = await originalCreate(header);
+      f.state.header = header;
+      return handle;
+    };
+
+    const result = await mod.moveSessionToWorkspace(f.ctx, "sid", "w-target");
+    assert.strictEqual(result.ok, true, "the move works when a workspace has an environment instead of path");
+    assert.strictEqual(result.path, f.targetCwd, "the environment's main directory is the target path");
+    assert.deepStrictEqual(f.state.detached, ["sid"], "the old owner is detached before the attach");
+    assert.deepStrictEqual(f.state.attached, ["sid"], "the target then accepts the session");
+    assert.deepStrictEqual(f.oldWorkspace.sessionIds, [], "the old workspace no longer owns it");
+    assert.deepStrictEqual(f.targetWorkspace.sessionIds, ["sid"], "the target workspace owns it");
+    assert.ok(
+      f.state.stopPayloads.every((payload) => Array.isArray(payload.sessionIds) && payload.sessionIds.includes("sid")),
+      "session-stop carries the 0.4 list shape alongside the 0.3 id",
+    );
   }
 
   /* ---------- an open session is refused, before anything moves -------- */
