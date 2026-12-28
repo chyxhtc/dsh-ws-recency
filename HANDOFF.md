@@ -506,7 +506,7 @@ var SEARCH_ENABLED = true;   // 搜索面板、跳转、上下文展开、关键
 ## 0.38.9
 
 - 适配 DSH 0.4.0 线（按 `@deepseek-ai/dsh@0.4.0-rc.1` 的 `docs/upgrade-guide`，从 0.3.0-rc.4 起逐项核对）：
-  - `engines.dsh` 从 `>=0.2.0-rc.2 <0.4.0` 放宽到 `>=0.2.0-rc.2 <0.5.0`，覆盖整个 0.4.x（含 0.4.0 正式版及其预发布）。
+  - `engines.dsh` 从 `>=0.2.0-rc.2 <0.4.0` 放宽到 `>=0.2.0-rc.2 <0.5.0-0`，覆盖整个 0.4.x（含 0.4.0 正式版及其预发布），但不放行 0.5.0 的预发布。
   - 工作区目录：0.4 移除 `Workspace.path`，改为 `defaultEnvironmentId` 指向环境的资源列表；新增 `workspaceDirectories` / `workspaceMainDirectory` / `workspaceByDirectory`，0.3 读 `path`，0.4 读 `ctx.workspaceRegistry.environments`（`get` / `mainDirectory`）。搜索标签、移动目标、回收站/归档的目录归属与恢复、补登记、列表展示都改用它们。
   - `workspace/session-stop` 同时携带 `{ sessionId, sessionIds: [id] }`，兼容 0.3 的 `sessionId` 与 0.4 的列表形状。
   - 移动：0.4 的 `attachSession` 会以 `WorkspaceSessionOwnedError` 拒绝仍被其他工作区记账的会话，改为先 detach 旧工作区再 attach；attach 失败回滚日志并挂回旧工作区；修复分支同样先 detach 再 attach。
